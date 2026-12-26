@@ -10,7 +10,8 @@ enum Mode : uint8_t { MODE_DANCE, MODE_FACE, MODE_MUSIC, MODE_COUNT };
 //   chạm một bên:            động tác hoặc nét mặt kế tiếp (phải) / trước đó (trái)
 //   chạm nhanh cả hai bên:   vuốt ve, robot tỏ ra yêu thích rồi trở lại ngẫu nhiên
 //   giữ cả hai bên 3 giây:   đổi chế độ
-// Có vật tới sát mặt thì robot giật mình và lùi lại.
+// Cảm biến khoảng cách nhìn chếch xuống mặt bàn phía trước. Số đo ngắn hẳn đi là có vật chắn,
+// dài hẳn ra là mép bàn: cả hai đều làm robot giật mình và lùi lại.
 class Brain {
  public:
   void begin(uint32_t seed);
@@ -23,8 +24,9 @@ class Brain {
   bool random() const { return random_; }
   int selected() const { return selected_; }
 
-  // Báo khoảng cách mới đo được phía trước, âm = không thấy gì.
-  void see(int mm);
+  // Báo số đo mới nhất. Không thấy gì trong tầm đo là FAR, cảm biến không hoạt động là NO_SENSOR.
+  static constexpr int NO_SENSOR = -1, FAR = 4000;
+  void see(int mm) { seen_ = mm; }
   // Nét mặt cần kêu thành tiếng kể từ lần hỏi trước, hoặc -1.
   int takeSound() { const int s = sound_; sound_ = -1; return s; }
 
@@ -36,7 +38,9 @@ class Brain {
   void touch(float dt, bool left, bool right);
   void tap(int step);
   void pat();
-  void startle();
+  void watch(float dt);
+  void startle(uint8_t mood);
+  void retreat();
   void dance(float dt);
   uint32_t next(uint32_t range);
   float between(float lo, float hi);
@@ -48,7 +52,13 @@ class Brain {
   uint8_t recent_[6] = {255, 255, 255, 255, 255, 255};
   float wait_ = 0, lookX_ = 0;
   float moodTime_ = 0;   // thời gian còn giữ nét mặt phản ứng (được vuốt ve, giật mình)
-  bool near_ = false;    // đang có vật sát phía trước
+
+  int seen_ = NO_SENSOR;
+  float floor_ = 0;      // khoảng cách tới mặt bàn khi đứng yên, 0 = chưa biết
+  float still_ = 0;      // đã đứng yên bao lâu
+  float nearFor_ = 0, farFor_ = 0, clearFor_ = 0;
+  bool near_ = false, edge_ = false;
+  int retreats_ = 0;     // đã lùi mấy lần mà vẫn thấy mép bàn
   int sound_ = -1;
   bool resting_ = true;
 

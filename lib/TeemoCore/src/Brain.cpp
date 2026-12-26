@@ -7,8 +7,14 @@ constexpr float TAP_DELAY = 0.12f;    // chờ xem ngón thứ hai có chạm th
 constexpr float PAT_MAX = 1.0f;
 constexpr float MODE_HOLD = 3.0f;
 constexpr float DEBOUNCE = 0.02f;
-// Cảm biến nằm thấp và nhìn thấy mặt bàn từ khoảng 18 cm, nên cả hai mức phải nhỏ hơn thế
-constexpr int NEAR_MM = 110, CLEAR_MM = 160;
+// Theo bản vẽ V2.1, mặt bàn cách cảm biến khoảng 6 cm. Chỉ nhận mức nền quanh đó để không học nhầm.
+constexpr float FLOOR_MIN = 40, FLOOR_MAX = 100;
+// So với mức nền. Khi nhảy thân nghiêng và nhấc lên làm số đo đổi theo, nên chừa khoảng rộng.
+constexpr float NEAR_RATIO = 0.7f, EDGE_RATIO = 2.0f;
+constexpr float CONFIRM = 0.15f, CLEAR = 0.3f;  // giây
+constexpr float SETTLED = 0.4f;                 // đứng yên chừng này rồi mới học mức nền
+constexpr float LIFTED_MAX = 8;  // không thấy bàn lâu hơn thế thì thôi chờ, có khi mặt bàn quá tối
+constexpr int MAX_RETREATS = 3;
 constexpr uint8_t MOVE_FORWARD = 0, MOVE_BACKWARD = 1;
 const uint8_t IDLE_MOODS[] = {MOOD_NORMAL, MOOD_NORMAL, MOOD_HAPPY, MOOD_CURIOUS, MOOD_BORED,
                               MOOD_SLEEPY, MOOD_WINK, MOOD_SUSPICIOUS, MOOD_SHY};
@@ -91,22 +97,59 @@ void Brain::pat() {
   }
 }
 
-void Brain::see(int mm) {
-  if (mm < 0 || mm > CLEAR_MM) near_ = false;
-  if (near_ || mm < 0 || mm > NEAR_MM) return;
-  near_ = true;
-  // Tay đang vuốt robot cũng lọt vào tầm nhìn, đừng hoảng vì nó
-  if (mode_ != MODE_MUSIC && !touching_ && moodTime_ <= 0) startle();
+void Brain::watch(float dt) {
+  still_ = motion_.busy() ? 0 : still_ + dt;
+  if (seen_ < 0) {
+    near_ = edge_ = false;
+    nearFor_ = farFor_ = 0;
+    return;
+  }
+  if (still_ > SETTLED && seen_ >= FLOOR_MIN && seen_ <= FLOOR_MAX) {
+    if (floor_ == 0) floor_ = seen_;
+    // Chỉ bám theo thay đổi nhỏ, vật chắn không được biến thành mức nền
+    else if (seen_ > floor_ * 0.8f && seen_ < floor_ * 1.25f) floor_ += (seen_ - floor_) * dt;
+  }
+  if (floor_ == 0) return;
+
+  const bool isNear = seen_ < floor_ * NEAR_RATIO, isFar = seen_ > floor_ * EDGE_RATIO;
+  nearFor_ = isNear ? nearFor_ + dt : 0;
+  farFor_ = isFar ? farFor_ + dt : 0;
+  clearFor_ = isNear || isFar ? 0 : clearFor_ + dt;
+  if (clearFor_ >= CLEAR) {
+    near_ = edge_ = false;
+    retreats_ = 0;
+  }
+
+  if (farFor_ >= CONFIRM && !edge_) {
+    edge_ = true;
+    near_ = false;
+    // Đang đứng yên mà mất mặt bàn nghĩa là được nhấc lên: ngạc nhiên thôi, đừng đạp chân
+    retreats_ = still_ > 0 ? MAX_RETREATS : 0;
+    if (mode_ != MODE_MUSIC) startle(MOOD_SCARED);
+  } else if (nearFor_ >= CONFIRM && !near_) {
+    near_ = true;
+    edge_ = false;
+    retreats_ = 0;
+    // Tay đang vuốt robot cũng lọt vào tầm nhìn, đừng hoảng vì nó
+    if (mode_ != MODE_MUSIC && !touching_ && moodTime_ <= 0) startle(MOOD_SURPRISED);
+  }
+  if (farFor_ >= LIFTED_MAX) {
+    edge_ = false;
+    floor_ = farFor_ = 0;
+  }
 }
 
-void Brain::startle() {
+void Brain::startle(uint8_t mood) {
   moodTime_ = 1.8f;
-  sound_ = mood_ = MOOD_SURPRISED;
+  sound_ = mood_ = mood;
   lookX_ = 0;
-  if (mode_ == MODE_DANCE) {
-    motion_.play(MOVE_BACKWARD, 2);
-    resting_ = false;
-  }
+  if (mode_ == MODE_DANCE && retreats_ < MAX_RETREATS) retreat();
+}
+
+void Brain::retreat() {
+  retreats_++;
+  motion_.play(MOVE_BACKWARD, 2);
+  resting_ = false;
 }
 
 void Brain::touch(float dt, bool left, bool right) {
@@ -141,6 +184,11 @@ void Brain::touch(float dt, bool left, bool right) {
 
 void Brain::dance(float dt) {
   if (motion_.busy()) return;
+  if (edge_) {
+    // Lùi thêm nếu vẫn thấy mép bàn, hết lượt thì đứng yên chờ
+    if (retreats_ < MAX_RETREATS) retreat();
+    return;
+  }
   if (!resting_) {
     // Vừa xong một động tác: nghỉ một nhịp, đôi khi đổi nét mặt
     resting_ = true;
@@ -184,6 +232,7 @@ void Brain::dance(float dt) {
 
 void Brain::update(float dt, bool left, bool right) {
   touch(dt, left, right);
+  watch(dt);
   if (moodTime_ > 0 && (moodTime_ -= dt) <= 0) {
     if (mode_ == MODE_FACE) mood_ = faceMood_;
     else if (motion_.current() >= 0) mood_ = MOVES[motion_.current()].mood;

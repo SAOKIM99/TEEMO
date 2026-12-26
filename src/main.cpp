@@ -18,7 +18,7 @@ using namespace teemo;
 //   control  100 lần/giây, lõi 1: đọc chạm, quyết định, điều khiển servo
 //   display  ~33 lần/giây, lõi 0: vẽ khuôn mặt vào bộ đệm rồi đẩy ra màn hình
 //   listen   lõi 1, ưu tiên thấp nhất: thu micro, chỉ làm việc trong chế độ nhạc
-//   sense    20 lần/giây, lõi 0: đo khoảng cách phía trước
+//   sense    20 lần/giây, lõi 0: đo khoảng cách xuống mặt bàn phía trước
 //   speak    lõi 0: tạo tiếng kêu và đưa ra loa
 
 static Brain brain;
@@ -28,7 +28,7 @@ static std::atomic<uint8_t> sharedMode{MODE_DANCE};
 static std::atomic<uint8_t> sharedMood{MOOD_SLEEPY};
 static std::atomic<float> sharedLook{0};
 
-static std::atomic<int> sharedDistance{-1};  // mm, sense ghi; âm = không thấy gì
+static std::atomic<int> sharedDistance{Brain::NO_SENSOR};  // mm, sense ghi
 static std::atomic<int> sharedSound{-1};     // nét mặt cần kêu, speak lấy ra
 static std::atomic<int> sharedVolume{VOLUME};
 
@@ -255,10 +255,18 @@ static void senseTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(10));
       if (!sensor.dataReady()) continue;
       const int mm = sensor.read(false);
-      sharedDistance = sensor.ranging_data.range_status == VL53L1X::RangeValid ? mm : -1;
+      switch (sensor.ranging_data.range_status) {
+        case VL53L1X::RangeValid:
+        case VL53L1X::RangeValidMinRangeClipped:
+        case VL53L1X::RangeValidNoWrapCheckFail: sharedDistance = mm; break;
+        case VL53L1X::MinRangeFail: sharedDistance = 0; break;
+        case VL53L1X::SignalFail:
+        case VL53L1X::OutOfBoundsFail: sharedDistance = Brain::FAR; break;
+        default: break;  // nhiễu nhất thời, giữ số đo trước
+      }
       seen = millis();
     }
-    sharedDistance = -1;  // ngừng gửi số đo thì khởi động lại cảm biến
+    sharedDistance = Brain::NO_SENSOR;  // ngừng gửi số đo thì khởi động lại cảm biến
   }
 }
 

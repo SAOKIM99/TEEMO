@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unity.h>
 
 #include "Brain.h"
@@ -174,39 +175,89 @@ static void test_spectrum() {
   for (int i = 0; i < BAR_COUNT; i++) TEST_ASSERT_EQUAL_FLOAT(0, silent.bars()[i]);
 }
 
+static void look(Brain& b, float seconds, int mm) {
+  b.see(mm);
+  run(b, seconds);
+}
+
+static bool retreating(Brain& b) {
+  return b.motion().current() >= 0 && !strcmp(MOVES[b.motion().current()].name, "Đi lùi");
+}
+
+static void test_floor_is_not_an_obstacle() {
+  Brain b;
+  b.begin(5);
+  // Mặt bàn cách 60 mm, số đo dao động theo thân robot khi nhảy
+  for (int i = 0; i < 60000; i++) {
+    b.see(b.motion().busy() ? 50 + i / 7 % 50 : 60);
+    b.update(DT, false, false);
+    // Vài động tác cũng dùng nét mặt ngạc nhiên, chỉ phản ứng giật mình mới có nó mà không phải của động tác
+    const int sound = b.takeSound(), move = b.motion().current();
+    if (sound == MOOD_SURPRISED || sound == MOOD_SCARED) TEST_ASSERT_TRUE(move < 0 || MOVES[move].mood == sound);
+  }
+}
+
 static void test_obstacle() {
   Brain b;
   b.begin(5);
-  run(b, 2);
+  look(b, 1, 60);
   b.takeSound();
-  b.see(400);
+  look(b, 0.05f, 25);  // một số đo lạc không đủ
+  look(b, 0.05f, 60);
   TEST_ASSERT_EQUAL(-1, b.takeSound());
-  b.see(80);
+  look(b, 0.3f, 25);
   TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.takeSound());
-  run(b, 1);
-  TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.mood());
-  TEST_ASSERT_EQUAL_STRING("Đi lùi", MOVES[b.motion().current()].name);
-  b.see(140);  // chưa đi xa hẳn nên chưa giật mình lại
-  b.see(80);
-  TEST_ASSERT_EQUAL(-1, b.takeSound());
+  run(b, 0.6f);
+  TEST_ASSERT_TRUE(retreating(b));
   // Vật còn nằm trước mặt thì robot không bao giờ tự đi tới
   for (int i = 0; i < 100000; i++) {
-    b.see(80);
     b.update(DT, false, false);
     TEST_ASSERT_NOT_EQUAL(0, b.motion().current());
   }
-  // Bỏ ra xa rồi đưa lại gần
-  b.see(-1);
-  b.takeSound();
-  b.see(80);
-  TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.takeSound());
   // Tay đang vuốt thì không giật mình
   Brain c;
   c.begin(5);
+  look(c, 1, 60);
+  c.see(25);
   run(c, 0.3f, true, true);
-  c.takeSound();
-  c.see(60);
-  TEST_ASSERT_EQUAL(-1, c.takeSound());
+  TEST_ASSERT_NOT_EQUAL(MOOD_SURPRISED, c.takeSound());
+}
+
+static void test_edge() {
+  Brain b;
+  b.begin(5);
+  look(b, 1, 60);
+  b.choose(0);  // đi tới
+  run(b, 0.5f);
+  look(b, 0.3f, Brain::FAR);
+  TEST_ASSERT_EQUAL(MOOD_SCARED, b.takeSound());
+  run(b, 0.6f);
+  TEST_ASSERT_TRUE(retreating(b));
+  look(b, 0.5f, 60);
+  look(b, 20, 60);
+  TEST_ASSERT_TRUE(b.motion().busy() || b.mood() != MOOD_SCARED);
+
+  // Nhấc lên lúc đứng yên: không đạp chân. Quá lâu thì hoạt động lại như không có cảm biến.
+  Brain c;
+  c.begin(5);
+  look(c, 1, 60);
+  c.see(Brain::FAR);
+  for (float t = 0; t < 7; t += DT) {
+    c.update(DT, false, false);
+    TEST_ASSERT_FALSE(c.motion().busy());
+  }
+  bool moved = false;
+  for (float t = 0; t < 6; t += DT) {
+    c.update(DT, false, false);
+    moved |= c.motion().busy();
+  }
+  TEST_ASSERT_TRUE(moved);
+
+  // Chưa từng thấy mặt bàn thì không coi là mép
+  Brain d;
+  d.begin(5);
+  look(d, 1.5f, Brain::FAR);
+  TEST_ASSERT_EQUAL(-1, d.takeSound());
 }
 
 static void test_voice() {
@@ -251,7 +302,9 @@ int main() {
   RUN_TEST(test_random_uses_every_move);
   RUN_TEST(test_faces_render_between_every_mood);
   RUN_TEST(test_spectrum);
+  RUN_TEST(test_floor_is_not_an_obstacle);
   RUN_TEST(test_obstacle);
+  RUN_TEST(test_edge);
   RUN_TEST(test_voice);
   return UNITY_END();
 }

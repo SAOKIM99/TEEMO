@@ -12,7 +12,7 @@ Firmware ESP32 cho robot để bàn hai chân, lấy cảm hứng từ EMO: 35 �
 
 Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách.
 
-Robot giật mình và lùi lại khi có vật cách mặt dưới 11 cm. Mỗi nét mặt có tiếng kêu riêng.
+Cảm biến khoảng cách nằm dưới cằm và nhìn chếch xuống mặt bàn, bình thường đo được khoảng 60 mm. Số đo ngắn hẳn đi là có vật chắn, dài hẳn ra là mép bàn; robot giật mình và lùi lại. Nhấc robot lên thì nó đứng yên, tối đa 8 giây. Mỗi nét mặt có tiếng kêu riêng.
 
 ## Phần cứng
 
@@ -47,7 +47,7 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
   - `Moves.cpp`: bảng mốc của các động tác. Thêm động tác là thêm một bảng và một dòng trong `MOVES`.
   - `Motion.cpp`: nội suy mượt giữa các mốc, về thẳng êm khi bị ngắt.
   - `Face.cpp`: các nét mặt, chớp mắt, liếc mắt và vẽ khử răng cưa.
-  - `Brain.cpp`: xử lý chạm, vật cản, chế độ và chọn động tác ngẫu nhiên.
+  - `Brain.cpp`: xử lý chạm, vật chắn, mép bàn, chế độ và chọn động tác ngẫu nhiên.
   - `Spectrum.cpp`: phân tích âm thanh.
   - `Voice.cpp`: tiếng kêu của từng nét mặt.
 - `src/ServoDriver.h`: phát xung servo qua PCA9685.

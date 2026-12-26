@@ -293,6 +293,20 @@ static void test_voice() {
   for (int i = 0; i < N; i++) TEST_ASSERT_EQUAL(0, out[i]);
 }
 
+static void test_bands_match_full_frame() {
+  Face f;
+  static uint16_t full[SCREEN_W * SCREEN_H], band[SCREEN_W * 20];
+  for (int mood = 0; mood < MOOD_COUNT; mood++) {
+    f.setMood(mood);
+    for (int i = 0; i < 30; i++) f.update(0.03f);
+    f.render(full);
+    for (int y = 0; y < SCREEN_H; y += 20) {
+      f.renderBand(band, y, 20);
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(full + y * SCREEN_W, band, sizeof(band), Face::moodName(mood));
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_moves_stay_in_limits_and_end_at_rest);
@@ -301,6 +315,7 @@ int main() {
   RUN_TEST(test_mode_hold);
   RUN_TEST(test_random_uses_every_move);
   RUN_TEST(test_faces_render_between_every_mood);
+  RUN_TEST(test_bands_match_full_frame);
   RUN_TEST(test_spectrum);
   RUN_TEST(test_floor_is_not_an_obstacle);
   RUN_TEST(test_obstacle);

@@ -1,13 +1,12 @@
 #include <Arduino.h>
 #include <ESP_I2S.h>
-#include <SPI.h>
-#include <TFT_ILI9163C.h>
 #include <VL53L1X.h>
 
 #include <atomic>
 
 #include "Brain.h"
 #include "Config.h"
+#include "Display.h"
 #include "ServoDriver.h"
 #include "Spectrum.h"
 #include "Voice.h"
@@ -16,7 +15,7 @@ using namespace teemo;
 
 // Các việc chạy độc lập, việc này không bao giờ phải chờ việc kia:
 //   control  100 lần/giây, lõi 1: đọc chạm, quyết định, điều khiển servo
-//   display  ~33 lần/giây, lõi 0: vẽ khuôn mặt vào bộ đệm rồi đẩy ra màn hình
+//   display  tối đa 33 lần/giây, lõi 0: vẽ khuôn mặt theo từng dải và đẩy ra màn hình
 //   listen   lõi 1, ưu tiên thấp nhất: thu micro, chỉ làm việc trong chế độ nhạc
 //   sense    20 lần/giây, lõi 0: đo khoảng cách xuống mặt bàn phía trước
 //   speak    lõi 0: tạo tiếng kêu và đưa ra loa
@@ -31,6 +30,8 @@ static std::atomic<float> sharedLook{0};
 static std::atomic<int> sharedDistance{Brain::NO_SENSOR};  // mm, sense ghi
 static std::atomic<int> sharedSound{-1};     // nét mặt cần kêu, speak lấy ra
 static std::atomic<int> sharedVolume{VOLUME};
+static std::atomic<int> sharedTweak{PANEL_TWEAK};
+static std::atomic<int> sharedFrameMs{0};
 
 static float sharedBars[BAR_COUNT];
 static portMUX_TYPE barsLock = portMUX_INITIALIZER_UNLOCKED;
@@ -77,7 +78,8 @@ static void writeServos() {
 }
 
 // Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2,
-// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem khoảng cách
+// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem khoảng cách,
+// "p 1" chỉnh hình như PANEL_TWEAK trong Config.h
 static void readCommands() {
   static char line[16];
   static uint8_t length = 0;
@@ -104,7 +106,9 @@ static void readCommands() {
         sharedVolume = constrain(value, 0, 10);
         sharedSound = MOOD_HAPPY;
       } else if (line[0] == 'k') {
-        Serial.printf("Khoảng cách: %d mm\n", sharedDistance.load());
+        Serial.printf("Khoảng cách: %d mm, vẽ một khung mất %d ms\n", sharedDistance.load(), sharedFrameMs.load());
+      } else if (line[0] == 'p') {
+        sharedTweak = value & 15;
       }
     }
     length = 0;
@@ -147,34 +151,15 @@ static void controlTask(void*) {
   }
 }
 
-static void pushFrame(TFT_ILI9163C& tft, uint16_t* frame) {
-  if (PANEL_BGR)
-    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
-      const uint16_t c = frame[i];
-      if (c) frame[i] = c << 11 | (c & 0x07E0) | c >> 11;
-    }
-  tft.setAddrWindow(0, 0, SCREEN_W - 1, SCREEN_H - 1);
-  SPI.beginTransaction(SPISettings(TFT_HZ, MSBFIRST, SPI_MODE0));
-  digitalWrite(PIN_TFT_DC, HIGH);
-  digitalWrite(PIN_TFT_CS, LOW);
-  SPI.writePixels(frame, SCREEN_W * SCREEN_H * sizeof(uint16_t));
-  digitalWrite(PIN_TFT_CS, HIGH);
-  SPI.endTransaction();
-}
-
 static void displayTask(void*) {
-  static TFT_ILI9163C tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+  static Display display;
   static Face face;
-  uint16_t* frame = static_cast<uint16_t*>(malloc(SCREEN_W * SCREEN_H * sizeof(uint16_t)));
-  if (!frame) {
-    Serial.println("Không đủ RAM cho màn hình");
+  static_assert(Display::WIDTH == SCREEN_W && Display::HEIGHT == SCREEN_H, "khuôn mặt phải vẽ đúng cỡ màn");
+  int tweak = sharedTweak;
+  if (!display.begin({PIN_TFT_SCK, PIN_TFT_MOSI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST}, tweak)) {
+    Serial.println("Không bật được màn hình");
     vTaskDelete(nullptr);
   }
-  // Gọi trước tft.begin() để thư viện dùng đúng chân; bên trong nó gọi SPI.begin() lần nữa và được bỏ qua
-  SPI.begin(PIN_TFT_SCK, -1, PIN_TFT_MOSI, -1);
-  tft.begin();
-  tft.setRotation(1);
-  tft.clearScreen();
   digitalWrite(PIN_TFT_LED, HIGH);
 
   constexpr uint32_t PERIOD_MS = 30;
@@ -191,9 +176,15 @@ static void displayTask(void*) {
     face.setBars(bars);
     face.update((now - last) / 1000.0f);
     last = now;
-    face.render(frame);
-    pushFrame(tft, frame);
+    if (tweak != sharedTweak) display.setTweak(tweak = sharedTweak);
+    display.startFrame();
+    for (int y = 0; y < SCREEN_H; y += Display::BAND_ROWS) {
+      face.renderBand(display.band(), y, Display::BAND_ROWS);
+      display.sendBand(Display::BAND_ROWS);
+    }
+    display.endFrame();
     const uint32_t spent = millis() - now;
+    sharedFrameMs = spent;
     vTaskDelay(pdMS_TO_TICKS(spent < PERIOD_MS ? PERIOD_MS - spent : 1));
   }
 }

@@ -21,7 +21,7 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 | Bộ phận | Nối vào ESP32 |
 |---|---|
 | 4 servo, qua PCA9685 | I2C 0x43, SDA 21, SCL 22, kênh 0 đến 3 |
-| Màn hình | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
+| Màn hình TFT 2.01 inch 240x296 | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
 | Cảm ứng TOUCH1, TOUCH0 | 36, 39 |
 | Micro MAX9812 | 32 |
 | Loa MAX98357 | DIN 16, BCLK 25, LRC 26 |
@@ -38,7 +38,8 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
 2. Gõ `s 0`, `s 1`, `s 2`, `s 3` và xem khớp nào lắc. Nếu khác tên in ra, sửa số kênh trong `SERVOS` ở `include/Config.h`.
 3. Nếu robot đứng không thẳng, chỉnh `trim` của khớp đó.
 4. Đổi `SERVOS_CHECKED` thành `true` rồi nạp lại, robot sẽ nhảy.
-5. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
+5. Nếu hình bị ngược, soi gương hay sai màu, gõ `p` kèm một số từ 0 đến 15 cho tới khi đúng, rồi ghi số đó vào `PANEL_TWEAK`.
+6. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
 
 ## Cấu trúc
 
@@ -50,6 +51,7 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
   - `Brain.cpp`: xử lý chạm, vật chắn, mép bàn, chế độ và chọn động tác ngẫu nhiên.
   - `Spectrum.cpp`: phân tích âm thanh.
   - `Voice.cpp`: tiếng kêu của từng nét mặt.
+- `src/Display.cpp`: nhận ra chip màn hình (ST7789 hoặc JD9853) và đẩy hình bằng DMA.
 - `src/ServoDriver.h`: phát xung servo qua PCA9685.
 - `src/main.cpp`: nối TeemoCore với servo, màn hình, cảm biến và micro.
 

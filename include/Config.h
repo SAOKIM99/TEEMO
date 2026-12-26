@@ -5,7 +5,7 @@
 
 // Chân theo sơ đồ mạch V2.1.
 
-// Màn hình 1.8 inch. Trên sơ đồ, chân DC có tên DP_HSPI_MISO.
+// Màn hình TFT 2.01 inch 240x296. Trên sơ đồ, chân DC có tên DP_HSPI_MISO.
 constexpr uint8_t PIN_TFT_SCK = 14;
 constexpr uint8_t PIN_TFT_MOSI = 13;
 constexpr uint8_t PIN_TFT_CS = 15;
@@ -35,9 +35,9 @@ constexpr uint8_t SERVO_DRIVER_ADDRESS = 0x43;
 // lệch cùng tỉ lệ. Nếu đo được tần số xung khác 50 Hz thì sửa số này: 25000000 * tần số đo được / 50.
 constexpr float SERVO_DRIVER_CLOCK = 25000000;
 
-constexpr uint32_t TFT_HZ = 24000000;
-// Màn 1.8 inch này xếp màu theo thứ tự BGR. Nếu trái tim hiện màu xanh thay vì hồng, đổi thành false.
-constexpr bool PANEL_BGR = true;
+// Chỉnh hình khi màn hiện chưa đúng: 1 xoay 180 độ, 2 soi gương, 4 đổi đỏ với xanh dương, 8 đảo sáng tối.
+// Cộng các số lại nếu cần nhiều thứ. Thử nhanh qua Serial bằng lệnh "p", đúng rồi thì ghi vào đây.
+constexpr uint8_t PANEL_TWEAK = 0;
 
 // Độ rộng xung ứng với 0 và 180 độ, giữ như bản cũ (mặc định của ESP32Servo)
 constexpr int PULSE_MIN = 544;

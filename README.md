@@ -32,7 +32,9 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 
 ### Đèn nền màn hình
 
-Trên mạch V2.1, IO4 nối tới đèn nền qua R43 (240 Ω), không có transistor. Đèn nền của màn này là 4 LED, 80 mA ở khoảng 3 V, nên nối thẳng thì chỉ được cỡ 1 mA, gần như tối đen. Cần thêm một transistor cho dòng đi từ nguồn 5 V.
+Trên mạch V2.1, IO4 nối tới đèn nền qua R43 (240 Ω), không có transistor. Đèn nền của màn này là 4 LED, 80 mA ở khoảng 3 V, nên nối thẳng thì chỉ được cỡ 1 mA, gần như tối đen. Cần thêm một MOSFET kênh N như AO3400: G nối chân BL trên mạch, S nối GND, D nối LEDK. LEDA nối 5 V qua 47 Ω (khoảng 43 mA).
+
+Cáp của màn có 15 chân bước 0,3 mm: 1 LEDK, 2 GND, 3 TE (để trống), 4 SDA, 5 D/C, 6 CLK, 7 CS, 8 RST, 9 đến 11 nối 3,3 V, 12 và 13 GND, 14 và 15 LEDA.
 
 ### Lần nạp đầu tiên
 

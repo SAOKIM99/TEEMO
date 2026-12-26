@@ -1,0 +1,186 @@
+#include <math.h>
+#include <stdlib.h>
+#include <unity.h>
+
+#include "Brain.h"
+#include "Spectrum.h"
+
+using namespace teemo;
+
+constexpr float DT = 0.01f;
+constexpr float MAX_SPEED = 215;  // độ/giây ở tốc độ gốc, dưới sức của servo SG90
+
+void setUp() {}
+void tearDown() {}
+
+static void checkPose(const Motion& m, const char* name) {
+  for (int j = 0; j < JOINT_COUNT; j++) {
+    const bool hip = j == HIP_L || j == HIP_R;
+    const float a = m.angle(j);
+    TEST_ASSERT_TRUE_MESSAGE(a >= (hip ? -HIP_LIMIT : ANKLE_MIN) - 0.01f && a <= (hip ? HIP_LIMIT : ANKLE_MAX) + 0.01f, name);
+  }
+}
+
+static void test_moves_stay_in_limits_and_end_at_rest() {
+  for (int i = 0; i < MOVE_COUNT; i++) {
+    Motion m;
+    m.play(i, 3);
+    float last[JOINT_COUNT] = {};
+    int ticks = 0;
+    while (m.busy()) {
+      m.update(DT);
+      checkPose(m, MOVES[i].name);
+      for (int j = 0; j < JOINT_COUNT; j++) {
+        TEST_ASSERT_TRUE_MESSAGE(fabsf(m.angle(j) - last[j]) <= MAX_SPEED * DT, MOVES[i].name);
+        last[j] = m.angle(j);
+      }
+      TEST_ASSERT_TRUE_MESSAGE(++ticks < 6000, MOVES[i].name);
+    }
+    for (int j = 0; j < JOINT_COUNT; j++) TEST_ASSERT_EQUAL_FLOAT(0, m.angle(j));
+  }
+}
+
+static void test_interrupt_never_jerks() {
+  for (int i = 0; i < MOVE_COUNT; i++)
+    for (int cut = 5; cut < 200; cut += 13) {
+      Motion m;
+      m.play(i, 3);
+      float last[JOINT_COUNT] = {}, speed[JOINT_COUNT] = {};
+      for (int t = 0; t < cut + 300; t++) {
+        if (t == cut) m.play((i + 7) % MOVE_COUNT, 1);
+        if (t == cut + 8) m.stop();
+        m.update(DT);
+        checkPose(m, MOVES[i].name);
+        for (int j = 0; j < JOINT_COUNT; j++) {
+          const float v = (m.angle(j) - last[j]) / DT;
+          // Lúc bị ngắt, vận tốc không được nhảy đột ngột
+          if (t >= cut) TEST_ASSERT_TRUE_MESSAGE(fabsf(v - speed[j]) < 75, MOVES[i].name);
+          last[j] = m.angle(j);
+          speed[j] = v;
+        }
+      }
+      TEST_ASSERT_FALSE(m.busy());
+    }
+}
+
+static void run(Brain& b, float seconds, bool left = false, bool right = false) {
+  for (float t = 0; t < seconds; t += DT) b.update(DT, left, right);
+}
+
+static void test_touch() {
+  Brain b;
+  b.begin(5);
+  run(b, 2);
+  TEST_ASSERT_TRUE(b.random());
+  // Chạm phải giữa lúc đang diễn: phản ứng khi vẫn còn giữ tay
+  run(b, 0.15f, false, true);
+  TEST_ASSERT_FALSE(b.random());
+  TEST_ASSERT_EQUAL(0, b.selected());
+  run(b, 0.3f, false, true);
+  run(b, 0.1f);
+  TEST_ASSERT_EQUAL(0, b.selected());  // giữ lâu vẫn chỉ tính một lần
+  run(b, 0.05f, false, true);          // chạm rất nhanh
+  run(b, 0.1f);
+  TEST_ASSERT_EQUAL(1, b.selected());
+  // Vuốt cả hai bên
+  run(b, 0.3f, true, true);
+  run(b, 0.1f);
+  TEST_ASSERT_EQUAL(MOOD_LOVE, b.mood());
+  TEST_ASSERT_EQUAL(MODE_DANCE, b.mode());
+  run(b, 4);
+  TEST_ASSERT_NOT_EQUAL(MOOD_LOVE, b.mood());
+}
+
+static void test_mode_hold() {
+  Brain b;
+  b.begin(5);
+  run(b, 0.05f, true, false);  // hai ngón hiếm khi chạm cùng lúc
+  run(b, 10, true, true);      // giữ rất lâu cũng chỉ đổi một lần
+  TEST_ASSERT_EQUAL(MODE_FACE, b.mode());
+  run(b, 0.05f, false, true);
+  run(b, 0.2f);
+  TEST_ASSERT_EQUAL(MODE_FACE, b.mode());
+  TEST_ASSERT_EQUAL(MOOD_NORMAL, b.mood());
+  run(b, 0.15f, true, false);
+  TEST_ASSERT_EQUAL(MOOD_COUNT - 1, b.mood());
+  run(b, 0.2f);
+  run(b, 3.2f, true, true);
+  TEST_ASSERT_EQUAL(MODE_MUSIC, b.mode());
+  run(b, 0.2f);
+  run(b, 3.2f, true, true);
+  TEST_ASSERT_EQUAL(MODE_DANCE, b.mode());
+}
+
+static void test_random_uses_every_move() {
+  Brain b;
+  b.begin(99);
+  bool seen[64] = {};
+  for (int i = 0; i < 200000; i++) {
+    b.update(DT, false, false);
+    checkPose(b.motion(), "ngẫu nhiên");
+    if (b.motion().current() >= 0) seen[b.motion().current()] = true;
+  }
+  for (int i = 0; i < MOVE_COUNT; i++) TEST_ASSERT_TRUE_MESSAGE(seen[i], MOVES[i].name);
+}
+
+static void test_faces_render_between_every_mood() {
+  Face f;
+  // Vùng canh hai đầu bộ đệm để bắt lỗi ghi ra ngoài
+  constexpr int GUARD = 512, SIZE = SCREEN_W * SCREEN_H;
+  static uint16_t buffer[SIZE + 2 * GUARD];
+  for (auto& p : buffer) p = 0xBEEF;
+  for (int a = 0; a < MOOD_COUNT; a++)
+    for (int b = 0; b < MOOD_COUNT; b++) {
+      f.setMood(a);
+      for (int i = 0; i < 15; i++) f.update(0.03f);
+      f.setMood(b);
+      f.lookAt(a % 3 - 1.0f, b % 3 - 1.0f);
+      for (int i = 0; i < 8; i++) {
+        f.update(0.03f);
+        f.render(buffer + GUARD);
+      }
+      TEST_ASSERT_EQUAL(b, f.mood());
+      for (int i = 0; i < 12; i++) f.update(0.03f);
+      f.render(buffer + GUARD);
+      int lit = 0;
+      for (int i = 0; i < SIZE; i++) lit += buffer[GUARD + i] != 0;
+      TEST_ASSERT_TRUE_MESSAGE(lit > 80, Face::moodName(b));
+    }
+  for (int i = 0; i < GUARD; i++) {
+    TEST_ASSERT_EQUAL_HEX16(0xBEEF, buffer[i]);
+    TEST_ASSERT_EQUAL_HEX16(0xBEEF, buffer[GUARD + SIZE + i]);
+  }
+}
+
+static int loudestBar(Spectrum& s, float hz, float amplitude) {
+  for (int k = 0; k < 40; k++) {
+    for (int i = 0; i < Spectrum::SAMPLES; i++)
+      s.samples()[i] = 1900 + amplitude * sinf(6.2831853f * hz * i / Spectrum::RATE);
+    s.process(0.032f);
+  }
+  int best = 0;
+  for (int i = 0; i < BAR_COUNT; i++)
+    if (s.bars()[i] > s.bars()[best]) best = i;
+  return best;
+}
+
+static void test_spectrum() {
+  Spectrum low, mid, high, silent;
+  const int a = loudestBar(low, 125, 400), b = loudestBar(mid, 800, 400), c = loudestBar(high, 3000, 400);
+  TEST_ASSERT_TRUE(a < b && b < c);
+  TEST_ASSERT_TRUE(mid.bars()[b] > 0.9f);
+  loudestBar(silent, 800, 1);  // nhiễu cỡ 1 đơn vị ADC
+  for (int i = 0; i < BAR_COUNT; i++) TEST_ASSERT_EQUAL_FLOAT(0, silent.bars()[i]);
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_moves_stay_in_limits_and_end_at_rest);
+  RUN_TEST(test_interrupt_never_jerks);
+  RUN_TEST(test_touch);
+  RUN_TEST(test_mode_hold);
+  RUN_TEST(test_random_uses_every_move);
+  RUN_TEST(test_faces_render_between_every_mood);
+  RUN_TEST(test_spectrum);
+  return UNITY_END();
+}

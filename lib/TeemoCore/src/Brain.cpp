@@ -7,6 +7,9 @@ constexpr float TAP_DELAY = 0.12f;    // chờ xem ngón thứ hai có chạm th
 constexpr float PAT_MAX = 1.0f;
 constexpr float MODE_HOLD = 3.0f;
 constexpr float DEBOUNCE = 0.02f;
+// Cảm biến nằm thấp và nhìn thấy mặt bàn từ khoảng 18 cm, nên cả hai mức phải nhỏ hơn thế
+constexpr int NEAR_MM = 110, CLEAR_MM = 160;
+constexpr uint8_t MOVE_FORWARD = 0, MOVE_BACKWARD = 1;
 const uint8_t IDLE_MOODS[] = {MOOD_NORMAL, MOOD_NORMAL, MOOD_HAPPY, MOOD_CURIOUS, MOOD_BORED,
                               MOOD_SLEEPY, MOOD_WINK, MOOD_SUSPICIOUS, MOOD_SHY};
 }  // namespace
@@ -29,7 +32,7 @@ void Brain::begin(uint32_t seed) {
 
 void Brain::setMode(uint8_t mode) {
   mode_ = mode % MODE_COUNT;
-  petTime_ = 0;
+  moodTime_ = 0;
   lookX_ = 0;
   motion_.stop();
   if (mode_ == MODE_DANCE) {
@@ -40,14 +43,15 @@ void Brain::setMode(uint8_t mode) {
   } else {
     mood_ = mode_ == MODE_FACE ? faceMood_ : (uint8_t)MOOD_HAPPY;
   }
+  sound_ = mood_;
 }
 
 void Brain::setFace(uint8_t mood) {
-  if (mood < MOOD_COUNT) mood_ = faceMood_ = mood;
+  if (mood < MOOD_COUNT) sound_ = mood_ = faceMood_ = mood;
 }
 
 void Brain::choose(int move) {
-  petTime_ = 0;
+  moodTime_ = 0;
   random_ = move < 0 || move >= MOVE_COUNT;
   if (random_) {
     motion_.stop();
@@ -68,6 +72,7 @@ void Brain::tap(int step) {
     // Đang tự diễn thì chạm phải vào động tác đầu, chạm trái vào động tác cuối
     if (random_) choose(step > 0 ? 0 : MOVE_COUNT - 1);
     else choose(selected_ + step);  // qua hai đầu danh sách thì về ngẫu nhiên
+    sound_ = mood_;
   } else if (mode_ == MODE_FACE) {
     setFace((faceMood_ + step + MOOD_COUNT) % MOOD_COUNT);
   }
@@ -75,13 +80,31 @@ void Brain::tap(int step) {
 
 void Brain::pat() {
   if (mode_ == MODE_MUSIC) return;
-  petTime_ = 2.6f;
-  mood_ = MOOD_LOVE;
+  moodTime_ = 2.6f;
+  sound_ = mood_ = MOOD_LOVE;
   lookX_ = 0;
   if (mode_ == MODE_DANCE) {
     random_ = true;
     for (uint8_t i = 0; i < MOVE_COUNT; i++)
       if (MOVES[i].mood == MOOD_STAR) { motion_.play(i, 2); break; }  // lắc người phấn khích
+    resting_ = false;
+  }
+}
+
+void Brain::see(int mm) {
+  if (mm < 0 || mm > CLEAR_MM) near_ = false;
+  if (near_ || mm < 0 || mm > NEAR_MM) return;
+  near_ = true;
+  // Tay đang vuốt robot cũng lọt vào tầm nhìn, đừng hoảng vì nó
+  if (mode_ != MODE_MUSIC && !touching_ && moodTime_ <= 0) startle();
+}
+
+void Brain::startle() {
+  moodTime_ = 1.8f;
+  sound_ = mood_ = MOOD_SURPRISED;
+  lookX_ = 0;
+  if (mode_ == MODE_DANCE) {
+    motion_.play(MOVE_BACKWARD, 2);
     resting_ = false;
   }
 }
@@ -124,7 +147,7 @@ void Brain::dance(float dt) {
     lookX_ = 0;
     if (random_) {
       wait_ = between(0.5f, 2.2f);
-      if (petTime_ <= 0 && wait_ > 1) mood_ = IDLE_MOODS[next(sizeof(IDLE_MOODS))];
+      if (moodTime_ <= 0 && wait_ > 1) mood_ = IDLE_MOODS[next(sizeof(IDLE_MOODS))];
     } else {
       wait_ = 0.6f;
     }
@@ -141,7 +164,7 @@ void Brain::dance(float dt) {
   bool repeated;
   do {
     move = next(MOVE_COUNT);
-    repeated = false;
+    repeated = near_ && move == MOVE_FORWARD;  // đừng đâm vào vật trước mặt
     for (uint8_t r : recent_) repeated |= r == move;
   } while (repeated);
   for (int i = 5; i > 0; i--) recent_[i] = recent_[i - 1];
@@ -150,7 +173,10 @@ void Brain::dance(float dt) {
   const Move& m = MOVES[move];
   int reps = m.reps;
   if (reps > 1) reps += (int)next(3) - 1;
-  if (petTime_ <= 0) mood_ = m.mood;
+  if (moodTime_ <= 0) {
+    mood_ = m.mood;
+    if (next(3) == 0) sound_ = mood_;  // thỉnh thoảng mới kêu, kêu mãi sẽ ồn
+  }
   lookX_ = m.look;
   motion_.play(move, reps, between(0.88f, 1.12f));
   resting_ = false;
@@ -158,7 +184,7 @@ void Brain::dance(float dt) {
 
 void Brain::update(float dt, bool left, bool right) {
   touch(dt, left, right);
-  if (petTime_ > 0 && (petTime_ -= dt) <= 0) {
+  if (moodTime_ > 0 && (moodTime_ -= dt) <= 0) {
     if (mode_ == MODE_FACE) mood_ = faceMood_;
     else if (motion_.current() >= 0) mood_ = MOVES[motion_.current()].mood;
     else mood_ = MOOD_HAPPY;

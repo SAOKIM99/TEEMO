@@ -10,7 +10,9 @@ Firmware ESP32 cho robot để bàn hai chân, lấy cảm hứng từ EMO: 35 �
 | Nhanh cả hai bên | Vuốt ve, rồi trở lại tự diễn | Vuốt ve | |
 | Giữ cả hai 3 giây | Sang nét mặt | Sang nhạc | Về nhảy |
 
-Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0.
+Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách.
+
+Robot giật mình và lùi lại khi có vật cách mặt dưới 11 cm. Mỗi nét mặt có tiếng kêu riêng.
 
 ## Phần cứng
 
@@ -22,8 +24,8 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 | Màn hình | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
 | Cảm ứng TOUCH1, TOUCH0 | 36, 39 |
 | Micro MAX9812 | 32 |
-| Loa MAX98357 (chưa dùng) | DIN 16, BCLK 25, LRC 26 |
-| Cảm biến khoảng cách VL53L (chưa dùng) | I2C 0x29, ngắt 17 |
+| Loa MAX98357 | DIN 16, BCLK 25, LRC 26 |
+| Cảm biến khoảng cách VL53L1X | I2C 0x29, ngắt 17 |
 | Cảm biến nghiêng LSM6DSL (chưa dùng) | I2C 0x6A, ngắt 33 |
 | Thẻ nhớ (chưa dùng) | CS 5, SCK 18, MISO 19, MOSI 23 |
 | Đo pin, phát hiện sạc (chưa dùng) | 34, 35 |
@@ -45,8 +47,9 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
   - `Moves.cpp`: bảng mốc của các động tác. Thêm động tác là thêm một bảng và một dòng trong `MOVES`.
   - `Motion.cpp`: nội suy mượt giữa các mốc, về thẳng êm khi bị ngắt.
   - `Face.cpp`: các nét mặt, chớp mắt, liếc mắt và vẽ khử răng cưa.
-  - `Brain.cpp`: xử lý chạm, chế độ và chọn động tác ngẫu nhiên.
+  - `Brain.cpp`: xử lý chạm, vật cản, chế độ và chọn động tác ngẫu nhiên.
   - `Spectrum.cpp`: phân tích âm thanh.
+  - `Voice.cpp`: tiếng kêu của từng nét mặt.
 - `src/ServoDriver.h`: phát xung servo qua PCA9685.
 - `src/main.cpp`: nối TeemoCore với servo, màn hình, cảm biến và micro.
 

@@ -1,6 +1,8 @@
 #include <Arduino.h>
+#include <ESP_I2S.h>
 #include <SPI.h>
 #include <TFT_ILI9163C.h>
+#include <VL53L1X.h>
 
 #include <atomic>
 
@@ -8,13 +10,16 @@
 #include "Config.h"
 #include "ServoDriver.h"
 #include "Spectrum.h"
+#include "Voice.h"
 
 using namespace teemo;
 
-// Ba việc chạy độc lập, việc này không bao giờ phải chờ việc kia:
+// Các việc chạy độc lập, việc này không bao giờ phải chờ việc kia:
 //   control  100 lần/giây, lõi 1: đọc chạm, quyết định, điều khiển servo
 //   display  ~33 lần/giây, lõi 0: vẽ khuôn mặt vào bộ đệm rồi đẩy ra màn hình
 //   listen   lõi 1, ưu tiên thấp nhất: thu micro, chỉ làm việc trong chế độ nhạc
+//   sense    20 lần/giây, lõi 0: đo khoảng cách phía trước
+//   speak    lõi 0: tạo tiếng kêu và đưa ra loa
 
 static Brain brain;
 
@@ -22,6 +27,10 @@ static Brain brain;
 static std::atomic<uint8_t> sharedMode{MODE_DANCE};
 static std::atomic<uint8_t> sharedMood{MOOD_SLEEPY};
 static std::atomic<float> sharedLook{0};
+
+static std::atomic<int> sharedDistance{-1};  // mm, sense ghi; âm = không thấy gì
+static std::atomic<int> sharedSound{-1};     // nét mặt cần kêu, speak lấy ra
+static std::atomic<int> sharedVolume{VOLUME};
 
 static float sharedBars[BAR_COUNT];
 static portMUX_TYPE barsLock = portMUX_INITIALIZER_UNLOCKED;
@@ -68,7 +77,7 @@ static void writeServos() {
 }
 
 // Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2,
-// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào
+// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem khoảng cách
 static void readCommands() {
   static char line[16];
   static uint8_t length = 0;
@@ -91,6 +100,11 @@ static void readCommands() {
         brain.setMode(value);
       } else if (line[0] == 's') {
         probeChannel(value);
+      } else if (line[0] == 'v') {
+        sharedVolume = constrain(value, 0, 10);
+        sharedSound = MOOD_HAPPY;
+      } else if (line[0] == 'k') {
+        Serial.printf("Khoảng cách: %d mm\n", sharedDistance.load());
       }
     }
     length = 0;
@@ -116,11 +130,14 @@ static void controlTask(void*) {
   while (true) {
     readCommands();
     if (probeJoint < 0) {
+      brain.see(sharedDistance);
       brain.update(PERIOD_MS / 1000.0f, digitalRead(PIN_TOUCH_L), digitalRead(PIN_TOUCH_R));
     } else if ((probeTime += PERIOD_MS / 1000.0f) >= PROBE_SECONDS) {
       probeJoint = -1;
     }
     writeServos();
+    const int sound = brain.takeSound();
+    if (sound >= 0) sharedSound = sound;
     sharedMode = brain.mode();
     sharedMood = brain.mood();
     // Bên trái của robot là bên phải màn hình khi nhìn từ phía trước
@@ -214,6 +231,58 @@ static void listenTask(void*) {
   }
 }
 
+// Chung bus I2C với servo. Wire tự khoá từng lần truyền, và control chỉ ghi nên không đọc nhầm dữ liệu.
+static void senseTask(void*) {
+  static VL53L1X sensor;
+  constexpr uint32_t STALE_MS = 500;
+  sensor.setBus(&Wire);
+  sensor.setTimeout(100);
+  bool reported = false;
+  while (true) {
+    if (!sensor.init()) {
+      if (!reported) Serial.println("VL53L1X không trả lời, kiểm tra I2C 0x29");
+      reported = true;
+      vTaskDelay(pdMS_TO_TICKS(5000));
+      continue;
+    }
+    reported = false;
+    // Chế độ gần: tới khoảng 1,3 m, ít bị ánh sáng trong phòng làm nhiễu
+    sensor.setDistanceMode(VL53L1X::Short);
+    sensor.setMeasurementTimingBudget(33000);
+    sensor.startContinuous(50);
+    uint32_t seen = millis();
+    while (millis() - seen < STALE_MS) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      if (!sensor.dataReady()) continue;
+      const int mm = sensor.read(false);
+      sharedDistance = sensor.ranging_data.range_status == VL53L1X::RangeValid ? mm : -1;
+      seen = millis();
+    }
+    sharedDistance = -1;  // ngừng gửi số đo thì khởi động lại cảm biến
+  }
+}
+
+static void speakTask(void*) {
+  static I2SClass speaker;
+  static Voice voice;
+  speaker.setPins(PIN_SPEAKER_BCLK, PIN_SPEAKER_LRC, PIN_SPEAKER_DIN);
+  if (!speaker.begin(I2S_MODE_STD, Voice::RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
+    Serial.println("Không bật được loa");
+    vTaskDelete(nullptr);
+  }
+  constexpr int CHUNK = 160;
+  int16_t mono[CHUNK], stereo[CHUNK * 2];
+  while (true) {
+    const int sound = sharedSound.exchange(-1);
+    if (sound >= 0) voice.say(sound);
+    const float level = sharedVolume / 10.0f;
+    voice.render(mono, CHUNK, level * level);  // tai nghe theo tỉ lệ log, bình phương cho đều nấc
+    for (int i = 0; i < CHUNK; i++) stereo[2 * i] = stereo[2 * i + 1] = mono[i];
+    // write chờ tới khi bộ đệm có chỗ. Vẫn gửi khi im lặng để chip loa không mất xung nhịp và kêu lụp bụp.
+    if (speaker.write(reinterpret_cast<uint8_t*>(stereo), sizeof(stereo)) == 0) vTaskDelay(1);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_TOUCH_L, INPUT);
@@ -232,6 +301,8 @@ void setup() {
   xTaskCreatePinnedToCore(controlTask, "control", 4096, nullptr, 3, nullptr, 1);
   xTaskCreatePinnedToCore(displayTask, "display", 6144, nullptr, 2, nullptr, 0);
   xTaskCreatePinnedToCore(listenTask, "listen", 4096, nullptr, 1, nullptr, 1);
+  xTaskCreatePinnedToCore(senseTask, "sense", 4096, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(speakTask, "speak", 4096, nullptr, 3, nullptr, 0);
 }
 
 void loop() { vTaskDelete(nullptr); }

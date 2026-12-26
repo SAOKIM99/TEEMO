@@ -19,6 +19,12 @@ constexpr uint8_t PIN_TOUCH_R = 39;
 
 constexpr uint8_t PIN_MIC = 32;
 
+// Loa qua MAX98357
+constexpr uint8_t PIN_SPEAKER_DIN = 16;
+constexpr uint8_t PIN_SPEAKER_BCLK = 25;
+constexpr uint8_t PIN_SPEAKER_LRC = 26;
+constexpr int VOLUME = 3;  // lúc mới bật, 0 (tắt) tới 10
+
 // Bus chung của PCA9685 (0x43), cảm biến nghiêng (0x6A) và cảm biến khoảng cách (0x29)
 constexpr uint8_t PIN_SDA = 21;
 constexpr uint8_t PIN_SCL = 22;

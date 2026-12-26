@@ -4,6 +4,7 @@
 
 #include "Brain.h"
 #include "Spectrum.h"
+#include "Voice.h"
 
 using namespace teemo;
 
@@ -173,6 +174,74 @@ static void test_spectrum() {
   for (int i = 0; i < BAR_COUNT; i++) TEST_ASSERT_EQUAL_FLOAT(0, silent.bars()[i]);
 }
 
+static void test_obstacle() {
+  Brain b;
+  b.begin(5);
+  run(b, 2);
+  b.takeSound();
+  b.see(400);
+  TEST_ASSERT_EQUAL(-1, b.takeSound());
+  b.see(80);
+  TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.takeSound());
+  run(b, 1);
+  TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.mood());
+  TEST_ASSERT_EQUAL_STRING("Đi lùi", MOVES[b.motion().current()].name);
+  b.see(140);  // chưa đi xa hẳn nên chưa giật mình lại
+  b.see(80);
+  TEST_ASSERT_EQUAL(-1, b.takeSound());
+  // Vật còn nằm trước mặt thì robot không bao giờ tự đi tới
+  for (int i = 0; i < 100000; i++) {
+    b.see(80);
+    b.update(DT, false, false);
+    TEST_ASSERT_NOT_EQUAL(0, b.motion().current());
+  }
+  // Bỏ ra xa rồi đưa lại gần
+  b.see(-1);
+  b.takeSound();
+  b.see(80);
+  TEST_ASSERT_EQUAL(MOOD_SURPRISED, b.takeSound());
+  // Tay đang vuốt thì không giật mình
+  Brain c;
+  c.begin(5);
+  run(c, 0.3f, true, true);
+  c.takeSound();
+  c.see(60);
+  TEST_ASSERT_EQUAL(-1, c.takeSound());
+}
+
+static void test_voice() {
+  static int16_t out[Voice::RATE * 2];
+  constexpr int N = Voice::RATE * 2;
+  for (int mood = 0; mood < MOOD_COUNT; mood++) {
+    Voice v;
+    v.say(mood);
+    v.say(mood);
+    v.render(out, N, 1);
+    TEST_ASSERT_FALSE_MESSAGE(v.busy(), Face::moodName(mood));
+    TEST_ASSERT_EQUAL(0, out[N - 1]);
+    int peak = 0, step = 0;
+    for (int i = 1; i < N; i++) {
+      if (abs(out[i]) > peak) peak = abs(out[i]);
+      if (abs(out[i] - out[i - 1]) > step) step = abs(out[i] - out[i - 1]);
+    }
+    if (mood == MOOD_BLANK || mood == MOOD_ASLEEP) TEST_ASSERT_EQUAL(0, peak);
+    else TEST_ASSERT_TRUE_MESSAGE(peak > 20000, Face::moodName(mood));
+    TEST_ASSERT_TRUE_MESSAGE(step < 36000, Face::moodName(mood));
+  }
+  // Tiếng mới cắt ngang tiếng cũ không được gây tiếng "bụp"
+  Voice v;
+  v.say(MOOD_BORED);
+  v.render(out, 1000, 1);
+  v.say(MOOD_DEAD);
+  v.render(out + 1000, 1000, 1);
+  // Sóng 1000 Hz của tiếng này tự nó đổi tối đa khoảng 15000 mỗi mẫu
+  for (int i = 990; i < 1300; i++) TEST_ASSERT_TRUE(abs(out[i] - out[i - 1]) < 17000);
+  Voice mute;
+  mute.say(MOOD_HAPPY);
+  mute.render(out, N, 0);
+  for (int i = 0; i < N; i++) TEST_ASSERT_EQUAL(0, out[i]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_moves_stay_in_limits_and_end_at_rest);
@@ -182,5 +251,7 @@ int main() {
   RUN_TEST(test_random_uses_every_move);
   RUN_TEST(test_faces_render_between_every_mood);
   RUN_TEST(test_spectrum);
+  RUN_TEST(test_obstacle);
+  RUN_TEST(test_voice);
   return UNITY_END();
 }

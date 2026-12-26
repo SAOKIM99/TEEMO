@@ -35,7 +35,8 @@ constexpr uint8_t SERVO_DRIVER_ADDRESS = 0x43;
 // lệch cùng tỉ lệ. Nếu đo được tần số xung khác 50 Hz thì sửa số này: 25000000 * tần số đo được / 50.
 constexpr float SERVO_DRIVER_CLOCK = 25000000;
 
-// Chỉnh hình khi màn hiện chưa đúng: 1 xoay 180 độ, 2 soi gương, 4 đổi đỏ với xanh dương, 8 đảo sáng tối.
+// Chỉnh hình khi màn hiện chưa đúng: 1 xoay 180 độ, 2 soi gương, 4 đổi đỏ với xanh dương, 8 đảo sáng tối,
+// 16 dời hình 12 điểm ảnh nếu một mép màn có dải nhiễu.
 // Cộng các số lại nếu cần nhiều thứ. Thử nhanh qua Serial bằng lệnh "p", đúng rồi thì ghi vào đây.
 constexpr uint8_t PANEL_TWEAK = 0;
 

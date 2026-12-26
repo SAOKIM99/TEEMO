@@ -659,13 +659,13 @@ void Face::drawExtras() {
       break;
     }
     case EXTRA_ALERT: {
-      const float pop = smooth(moodTime_ / 0.18f), x = 152;
-      capsule(x, 8, x, 8 + 15 * pop, 2.6f, fade);
-      capsule(x, 33, x, 33.5f, 2.8f, fade);
+      const float pop = smooth(moodTime_ / 0.18f), x = 147;  // sát hơn sẽ bị góc bo che
+      capsule(x, 11, x, 11 + 10 * pop, 2.6f, fade);
+      capsule(x, 29, x, 29.3f, 2.6f, fade);
       break;
     }
     case EXTRA_QUESTION: {
-      const float x = 14, y = 16 + sinf(time_ * 3) * 1.5f;
+      const float x = 20, y = 18 + sinf(time_ * 3) * 1.5f;
       const float pts[][2] = {{-5, -3}, {-3.5f, -7}, {0, -8.5f}, {4, -7}, {5, -3}, {3, 0.5f}, {0, 3}, {0, 6}};
       for (int i = 0; i < 7; i++) capsule(x + pts[i][0], y + pts[i][1], x + pts[i + 1][0], y + pts[i + 1][1], 1.5f, fade);
       capsule(x, y + 11.5f, x, y + 12, 1.9f, fade);
@@ -677,18 +677,20 @@ void Face::drawExtras() {
 
 void Face::drawBars() {
   if (musicMix_ < 0.05f) return;
-  const float full = 56 * musicMix_, floor = VIEW_H - 3;
+  // Màn bo góc bán kính 8,18 mm, khoảng 33 đơn vị. Thu dải cột vào để cột ngoài cùng không bị góc che.
+  constexpr float LEFT = 16, STEP = (VIEW_W - 2 * LEFT) / (BAR_COUNT - 1), HALF = 2.4f;
+  const float full = 54 * musicMix_, floor = VIEW_H - 9;
   for (int i = 0; i < BAR_COUNT; i++) {
-    const float x = 1 + i * 7.95f + 3.5f, top = floor - 3 - bars_[i] * full;
+    const float x = LEFT + i * STEP, top = floor - 3 - bars_[i] * full;
     // Chuyển màu từ xanh lá sang tím theo tần số
     const float t = i / (BAR_COUNT - 1.0f);
     const float r = mix(BASE[0], 190, t), g = mix(BASE[1], 90, t), b = mix(BASE[2], 255, t);
     paint(x - 4, top - 1, x + 4, floor + 1, r, g, b,
-          [=](float px, float py) { return cover(boxDistance(px - x, py - (top + floor) * 0.5f, 2.8f, (floor - top) * 0.5f, 2.5f)); });
+          [=](float px, float py) { return cover(boxDistance(px - x, py - (top + floor) * 0.5f, HALF, (floor - top) * 0.5f, HALF)); });
     if (peaks_[i] > bars_[i] + 0.04f) {
       const float y = floor - 5 - peaks_[i] * full;
       paint(x - 4, y - 2, x + 4, y + 2, 255, 255, 255,
-            [=](float px, float py) { return 0.8f * cover(boxDistance(px - x, py - y, 2.8f, 1, 1)); });
+            [=](float px, float py) { return 0.8f * cover(boxDistance(px - x, py - y, HALF, 1, 1)); });
     }
   }
 }

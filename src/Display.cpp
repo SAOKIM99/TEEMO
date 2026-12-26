@@ -9,7 +9,7 @@ constexpr uint8_t INVOFF = 0x20, INVON = 0x21, SLPOUT = 0x11, DISPON = 0x29, CAS
                   MADCTL = 0x36, COLMOD = 0x3A, RDDID = 0x04;
 constexpr uint8_t MAD_MY = 0x80, MAD_MX = 0x40, MAD_MV = 0x20, MAD_BGR = 0x08;
 
-// Bộ nhớ chip có 320 dòng, tấm nền chỉ hiện 296 dòng đầu
+// Bộ nhớ chip có 320 dòng, tấm nền chỉ hiện 296 dòng: thường là phần đầu, có loại là phần giữa (CENTERED)
 constexpr int HIDDEN_LINES = 320 - Display::WIDTH;
 
 // Mỗi dòng: lệnh, số byte, dữ liệu. Lấy từ Panel_JD9853 của LovyanGFX (giấy phép FreeBSD),
@@ -143,7 +143,7 @@ void Display::setTweak(uint8_t tweak) {
   if (tweak & SWAP_COLORS) madctl ^= MAD_BGR;
   const bool invert = !jd9853_ != !!(tweak & INVERT);
   // Đặt ngang thì chiều dòng của chip là chiều ngang của ảnh. Đếm ngược từ dòng 319 thì phải bỏ qua phần bị che.
-  startX_ = madctl & MAD_MY ? HIDDEN_LINES : 0;
+  startX_ = tweak & CENTERED ? HIDDEN_LINES / 2 : madctl & MAD_MY ? HIDDEN_LINES : 0;
   digitalWrite(pins_.cs, LOW);
   command(MADCTL, &madctl, 1);
   command(invert ? INVON : INVOFF);

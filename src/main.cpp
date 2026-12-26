@@ -108,7 +108,7 @@ static void readCommands() {
       } else if (line[0] == 'k') {
         Serial.printf("Khoảng cách: %d mm, vẽ một khung mất %d ms\n", sharedDistance.load(), sharedFrameMs.load());
       } else if (line[0] == 'p') {
-        sharedTweak = value & 15;
+        sharedTweak = value & 31;
       }
     }
     length = 0;

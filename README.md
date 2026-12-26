@@ -38,7 +38,7 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
 2. Gõ `s 0`, `s 1`, `s 2`, `s 3` và xem khớp nào lắc. Nếu khác tên in ra, sửa số kênh trong `SERVOS` ở `include/Config.h`.
 3. Nếu robot đứng không thẳng, chỉnh `trim` của khớp đó.
 4. Đổi `SERVOS_CHECKED` thành `true` rồi nạp lại, robot sẽ nhảy.
-5. Nếu hình bị ngược, soi gương hay sai màu, gõ `p` kèm một số từ 0 đến 15 cho tới khi đúng, rồi ghi số đó vào `PANEL_TWEAK`.
+5. Nếu hình bị ngược, soi gương hay sai màu, gõ `p` kèm một số từ 0 đến 31 (ý nghĩa ghi ở `PANEL_TWEAK`) cho tới khi đúng, rồi ghi số đó vào `include/Config.h`.
 6. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
 
 ## Cấu trúc

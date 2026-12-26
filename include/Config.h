@@ -5,12 +5,13 @@
 
 // Chân theo sơ đồ mạch V2.1.
 
-// Màn hình TFT 2.01 inch 240x296. Trên sơ đồ, chân DC có tên DP_HSPI_MISO.
+// Màn hình TFT 2.01 inch 240x296 (HZ020QPBS01, chip ST7789P3). Trên sơ đồ, chân DC có tên DP_HSPI_MISO.
 constexpr uint8_t PIN_TFT_SCK = 14;
 constexpr uint8_t PIN_TFT_MOSI = 13;
 constexpr uint8_t PIN_TFT_CS = 15;
 constexpr uint8_t PIN_TFT_DC = 12;
 constexpr uint8_t PIN_TFT_RST = 27;
+// Đèn nền màn này cần khoảng 80 mA, chân ESP32 không cấp nổi. IO4 chỉ được điều khiển qua transistor, mức cao là sáng.
 constexpr uint8_t PIN_TFT_LED = 4;
 
 // Sơ đồ chỉ ghi TOUCH1 (36) và TOUCH0 (39), không ghi bên nào. Nếu chạm bị ngược thì đổi hai số này.

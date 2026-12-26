@@ -10,7 +10,7 @@ class Display {
  public:
   static constexpr int WIDTH = 296, HEIGHT = 240, BAND_ROWS = 20;
   // Các bit của tweak, để chỉnh khi hình chưa đúng
-  enum : uint8_t { FLIP = 1, MIRROR = 2, SWAP_COLORS = 4, INVERT = 8, CENTERED = 16 };
+  enum : uint8_t { FLIP = 1, MIRROR = 2, SWAP_COLORS = 4, INVERT = 8, SHIFT = 16 };
 
   struct Pins {
     uint8_t sck, mosi, cs, dc, rst;

@@ -21,7 +21,7 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 | Bộ phận | Nối vào ESP32 |
 |---|---|
 | 4 servo, qua PCA9685 | I2C 0x43, SDA 21, SCL 22, kênh 0 đến 3 |
-| Màn hình TFT 2.01 inch 240x296 | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
+| Màn hình HZ020QPBS01, TFT 2.01 inch 240x296, ST7789P3 | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
 | Cảm ứng TOUCH1, TOUCH0 | 36, 39 |
 | Micro MAX9812 | 32 |
 | Loa MAX98357 | DIN 16, BCLK 25, LRC 26 |
@@ -29,6 +29,10 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 | Cảm biến nghiêng LSM6DSL (chưa dùng) | I2C 0x6A, ngắt 33 |
 | Thẻ nhớ (chưa dùng) | CS 5, SCK 18, MISO 19, MOSI 23 |
 | Đo pin, phát hiện sạc (chưa dùng) | 34, 35 |
+
+### Đèn nền màn hình
+
+Trên mạch V2.1, IO4 nối tới đèn nền qua R43 (240 Ω), không có transistor. Đèn nền của màn này là 4 LED, 80 mA ở khoảng 3 V, nên nối thẳng thì chỉ được cỡ 1 mA, gần như tối đen. Cần thêm một transistor cho dòng đi từ nguồn 5 V.
 
 ### Lần nạp đầu tiên
 

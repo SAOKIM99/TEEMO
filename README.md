@@ -10,7 +10,33 @@ Firmware ESP32 cho robot để bàn hai chân, lấy cảm hứng từ EMO: 35 �
 | Nhanh cả hai bên | Vuốt ve, rồi trở lại tự diễn | Vuốt ve | |
 | Giữ cả hai 3 giây | Sang nét mặt | Sang nhạc | Về nhảy |
 
-Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2.
+Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0.
+
+## Phần cứng
+
+Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
+
+| Bộ phận | Nối vào ESP32 |
+|---|---|
+| 4 servo, qua PCA9685 | I2C 0x43, SDA 21, SCL 22, kênh 0 đến 3 |
+| Màn hình | SCK 14, MOSI 13, CS 15, DC 12, RST 27, đèn nền 4 |
+| Cảm ứng TOUCH1, TOUCH0 | 36, 39 |
+| Micro MAX9812 | 32 |
+| Loa MAX98357 (chưa dùng) | DIN 16, BCLK 25, LRC 26 |
+| Cảm biến khoảng cách VL53L (chưa dùng) | I2C 0x29, ngắt 17 |
+| Cảm biến nghiêng LSM6DSL (chưa dùng) | I2C 0x6A, ngắt 33 |
+| Thẻ nhớ (chưa dùng) | CS 5, SCK 18, MISO 19, MOSI 23 |
+| Đo pin, phát hiện sạc (chưa dùng) | 34, 35 |
+
+### Lần nạp đầu tiên
+
+Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, để tránh kẹt servo khi số kênh sai.
+
+1. Nhấc robot khỏi mặt bàn, mở Serial 115200.
+2. Gõ `s 0`, `s 1`, `s 2`, `s 3` và xem khớp nào lắc. Nếu khác tên in ra, sửa số kênh trong `SERVOS` ở `include/Config.h`.
+3. Nếu robot đứng không thẳng, chỉnh `trim` của khớp đó.
+4. Đổi `SERVOS_CHECKED` thành `true` rồi nạp lại, robot sẽ nhảy.
+5. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
 
 ## Cấu trúc
 
@@ -21,6 +47,7 @@ Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho rob
   - `Face.cpp`: các nét mặt, chớp mắt, liếc mắt và vẽ khử răng cưa.
   - `Brain.cpp`: xử lý chạm, chế độ và chọn động tác ngẫu nhiên.
   - `Spectrum.cpp`: phân tích âm thanh.
+- `src/ServoDriver.h`: phát xung servo qua PCA9685.
 - `src/main.cpp`: nối TeemoCore với servo, màn hình, cảm biến và micro.
 
 ## Build và kiểm tra

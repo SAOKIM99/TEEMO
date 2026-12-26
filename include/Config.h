@@ -3,12 +3,31 @@
 
 // Mọi thứ phụ thuộc con robot cụ thể nằm ở đây.
 
-constexpr uint8_t PIN_TFT_RST = 16;
-constexpr uint8_t PIN_TFT_DC = 17;
-constexpr uint8_t PIN_TFT_CS = 5;
-constexpr uint8_t PIN_TOUCH_R = 35;
+// Chân theo sơ đồ mạch V2.1.
+
+// Màn hình 1.8 inch. Trên sơ đồ, chân DC có tên DP_HSPI_MISO.
+constexpr uint8_t PIN_TFT_SCK = 14;
+constexpr uint8_t PIN_TFT_MOSI = 13;
+constexpr uint8_t PIN_TFT_CS = 15;
+constexpr uint8_t PIN_TFT_DC = 12;
+constexpr uint8_t PIN_TFT_RST = 27;
+constexpr uint8_t PIN_TFT_LED = 4;
+
+// Sơ đồ chỉ ghi TOUCH1 (36) và TOUCH0 (39), không ghi bên nào. Nếu chạm bị ngược thì đổi hai số này.
 constexpr uint8_t PIN_TOUCH_L = 36;
-constexpr uint8_t PIN_MIC = 34;
+constexpr uint8_t PIN_TOUCH_R = 39;
+
+constexpr uint8_t PIN_MIC = 32;
+
+// Bus chung của PCA9685 (0x43), cảm biến nghiêng (0x6A) và cảm biến khoảng cách (0x29)
+constexpr uint8_t PIN_SDA = 21;
+constexpr uint8_t PIN_SCL = 22;
+constexpr uint32_t I2C_HZ = 400000;
+
+constexpr uint8_t SERVO_DRIVER_ADDRESS = 0x43;
+// Dao động trong của PCA9685 danh định 25 MHz nhưng mỗi chip lệch vài phần trăm, làm cả bốn servo
+// lệch cùng tỉ lệ. Nếu đo được tần số xung khác 50 Hz thì sửa số này: 25000000 * tần số đo được / 50.
+constexpr float SERVO_DRIVER_CLOCK = 25000000;
 
 constexpr uint32_t TFT_HZ = 24000000;
 // Màn 1.8 inch này xếp màu theo thứ tự BGR. Nếu trái tim hiện màu xanh thay vì hồng, đổi thành false.
@@ -19,16 +38,22 @@ constexpr int PULSE_MIN = 544;
 constexpr int PULSE_MAX = 2400;
 
 struct ServoConfig {
-  uint8_t pin;
+  uint8_t channel;  // SERVO_0..3 trên sơ đồ, SV0..SV3 in trên mạch
   float trim;      // độ bù để robot đứng thẳng ở góc 90
   float min, max;  // giới hạn góc servo sau khi bù
   bool reversed;
 };
 
-// Thứ tự: hông trái, cổ chân trái, hông phải, cổ chân phải
+// Để false thì robot chỉ đứng thẳng, vì khớp nhận nhầm góc của khớp khác có thể bị kẹt và cháy servo.
+// Đổi thành true sau khi đã dò đủ 4 kênh và sửa bảng dưới.
+constexpr bool SERVOS_CHECKED = false;
+
+// Thứ tự: hông trái, cổ chân trái, hông phải, cổ chân phải.
+// Sơ đồ không ghi kênh nào là khớp nào, nên số kênh ở đây là phỏng đoán. Gõ "s 0" đến "s 3" qua
+// Serial để lắc từng kênh rồi sửa cho khớp. Độ bù lấy từ robot dùng mạch cũ, có thể phải chỉnh lại.
 constexpr ServoConfig SERVOS[4] = {
-    {25, 10, 60, 120, false},
-    {27, 10, 5, 180, false},
-    {12, 0, 60, 120, false},
-    {32, 0, 10, 180, true},
+    {0, 10, 60, 120, false},
+    {1, 10, 5, 180, false},
+    {2, 0, 60, 120, false},
+    {3, 0, 10, 180, true},
 };

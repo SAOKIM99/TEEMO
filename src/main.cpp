@@ -6,6 +6,7 @@
 
 #include "Brain.h"
 #include "Config.h"
+#include "ServoDriver.h"
 #include "Spectrum.h"
 
 using namespace teemo;
@@ -25,21 +26,49 @@ static std::atomic<float> sharedLook{0};
 static float sharedBars[BAR_COUNT];
 static portMUX_TYPE barsLock = portMUX_INITIALIZER_UNLOCKED;
 
-// Dùng thẳng LEDC 16 bit: mỗi nấc khoảng 0,03 độ. ESP32Servo bản mới mặc định 10 bit,
-// mỗi nấc gần 2 độ, nên chuyển động chậm sẽ bị giật.
-constexpr int SERVO_HZ = 50, SERVO_BITS = 16;
+static ServoDriver servoDriver;
 
-static void writeServos() {
-  for (int j = 0; j < JOINT_COUNT; j++) {
-    const ServoConfig& s = SERVOS[j];
-    const float logical = 90 + brain.motion().angle(j);
-    const float angle = constrain((s.reversed ? 180 - logical : logical) + s.trim, s.min, s.max);
-    const float pulse = PULSE_MIN + (PULSE_MAX - PULSE_MIN) * angle / 180;
-    ledcWrite(s.pin, lroundf(pulse * SERVO_HZ * (1 << SERVO_BITS) / 1000000));
-  }
+static const char* const JOINT_NAMES[JOINT_COUNT] = {"hông trái", "cổ chân trái", "hông phải", "cổ chân phải"};
+
+// Dò kênh: lắc một servo ±12 độ quanh chỗ đang đứng trong 3 giây, các khớp khác đứng yên
+constexpr float PROBE_SECONDS = 3, PROBE_SWING = 12;
+static int probeJoint = -1;
+static float probeTime = 0;
+
+static void probeChannel(int channel) {
+  for (int j = 0; j < JOINT_COUNT; j++)
+    if (SERVOS[j].channel == channel) {
+      probeJoint = j;
+      probeTime = 0;
+      Serial.printf("Đang lắc kênh %d, Config.h đang ghi là %s\n", channel, JOINT_NAMES[j]);
+    }
 }
 
-// Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2
+static bool startServos() { return servoDriver.begin(Wire, SERVO_DRIVER_ADDRESS, SERVO_DRIVER_CLOCK); }
+
+static void writeServos() {
+  float pulses[ServoDriver::CHANNELS] = {};
+  for (int j = 0; j < JOINT_COUNT; j++) {
+    const ServoConfig& s = SERVOS[j];
+    const float logical = 90 + (SERVOS_CHECKED ? brain.motion().angle(j) : 0);
+    float angle = (s.reversed ? 180 - logical : logical) + s.trim;
+    if (j == probeJoint) angle += PROBE_SWING * sinf(TWO_PI * probeTime);
+    angle = constrain(angle, s.min, s.max);
+    pulses[s.channel] = PULSE_MIN + (PULSE_MAX - PULSE_MIN) * angle / 180;
+  }
+
+  // Mất liên lạc thì thử khởi động lại chip mỗi giây, mặt và cảm ứng vẫn chạy
+  static bool online = true;
+  static uint32_t retryAt = 0;
+  if (!online && (int32_t)(millis() - retryAt) < 0) return;
+  const bool ok = (online || startServos()) && servoDriver.setPulses(pulses);
+  if (ok != online) Serial.println(ok ? "PCA9685 đã trả lời lại" : "PCA9685 không trả lời, kiểm tra I2C 0x43");
+  online = ok;
+  if (!ok) retryAt = millis() + 1000;
+}
+
+// Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2,
+// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào
 static void readCommands() {
   static char line[16];
   static uint8_t length = 0;
@@ -60,6 +89,8 @@ static void readCommands() {
         brain.setFace(value);
       } else if (line[0] == 'm' && value >= 0 && value < MODE_COUNT) {
         brain.setMode(value);
+      } else if (line[0] == 's') {
+        probeChannel(value);
       }
     }
     length = 0;
@@ -84,7 +115,11 @@ static void controlTask(void*) {
   TickType_t wake = xTaskGetTickCount();
   while (true) {
     readCommands();
-    brain.update(PERIOD_MS / 1000.0f, digitalRead(PIN_TOUCH_L), digitalRead(PIN_TOUCH_R));
+    if (probeJoint < 0) {
+      brain.update(PERIOD_MS / 1000.0f, digitalRead(PIN_TOUCH_L), digitalRead(PIN_TOUCH_R));
+    } else if ((probeTime += PERIOD_MS / 1000.0f) >= PROBE_SECONDS) {
+      probeJoint = -1;
+    }
     writeServos();
     sharedMode = brain.mode();
     sharedMood = brain.mood();
@@ -118,9 +153,12 @@ static void displayTask(void*) {
     Serial.println("Không đủ RAM cho màn hình");
     vTaskDelete(nullptr);
   }
+  // Gọi trước tft.begin() để thư viện dùng đúng chân; bên trong nó gọi SPI.begin() lần nữa và được bỏ qua
+  SPI.begin(PIN_TFT_SCK, -1, PIN_TFT_MOSI, -1);
   tft.begin();
   tft.setRotation(1);
   tft.clearScreen();
+  digitalWrite(PIN_TFT_LED, HIGH);
 
   constexpr uint32_t PERIOD_MS = 30;
   uint32_t last = millis();
@@ -146,6 +184,11 @@ static void displayTask(void*) {
 static void listenTask(void*) {
   static Spectrum spectrum;
   constexpr uint32_t STEP_US = 1000000 / Spectrum::RATE;
+  // Micro nối qua tụ C12 mà mạch không có điện trở phân áp, nên tín hiệu sẽ trôi về 0 V và mất nửa sóng.
+  // Bật cả hai điện trở kéo trong ESP32 để giữ mức giữa. Phải làm sau lần đọc đầu vì nó tắt chúng đi.
+  analogRead(PIN_MIC);
+  gpio_set_pull_mode(static_cast<gpio_num_t>(PIN_MIC), GPIO_PULLUP_PULLDOWN);
+
   uint32_t last = millis();
   while (true) {
     if (sharedMode != MODE_MUSIC) {
@@ -176,10 +219,15 @@ void setup() {
   pinMode(PIN_TOUCH_L, INPUT);
   pinMode(PIN_TOUCH_R, INPUT);
 
+  // Giữ đèn nền tắt cho tới khi màn hình được xoá, để không thấy nhiễu lúc bật
+  pinMode(PIN_TFT_LED, OUTPUT);
+  digitalWrite(PIN_TFT_LED, LOW);
+
   brain.begin(esp_random());
-  for (const ServoConfig& servo : SERVOS)
-    if (!ledcAttach(servo.pin, SERVO_HZ, SERVO_BITS)) Serial.printf("Không gắn được servo ở chân %d\n", servo.pin);
+  Wire.begin(PIN_SDA, PIN_SCL, I2C_HZ);
+  startServos();
   writeServos();
+  if (!SERVOS_CHECKED) Serial.println("Chưa dò kênh servo nên robot chỉ đứng thẳng. Gõ s 0 đến s 3, xem README.");
 
   xTaskCreatePinnedToCore(controlTask, "control", 4096, nullptr, 3, nullptr, 1);
   xTaskCreatePinnedToCore(displayTask, "display", 6144, nullptr, 2, nullptr, 0);

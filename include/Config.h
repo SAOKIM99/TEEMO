@@ -64,7 +64,7 @@ constexpr bool SERVOS_CHECKED = false;
 // Serial để lắc từng kênh rồi sửa cho khớp. Độ bù lấy từ robot dùng mạch cũ, có thể phải chỉnh lại.
 constexpr ServoConfig SERVOS[4] = {
     {0, 10, 60, 120, false},
-    {1, 10, 5, 180, false},
+    {1, 10, 10, 180, false},
     {2, 0, 60, 120, false},
     {3, 0, 10, 180, true},
 };

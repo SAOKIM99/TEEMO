@@ -28,7 +28,7 @@ struct ServoConfig {
 // Thứ tự: hông trái, cổ chân trái, hông phải, cổ chân phải
 constexpr ServoConfig SERVOS[4] = {
     {25, 10, 60, 120, false},
-    {27, 10, 5, 180, false},
+    {27, 10, 10, 180, false},
     {12, 0, 60, 120, false},
     {32, 0, 10, 180, true},
 };

@@ -1,0 +1,7 @@
+{
+  "name": "TeemoCore",
+  "version": "2.0.0",
+  "description": "Chuyển động, nét mặt và hành vi của TEEMO, không phụ thuộc phần cứng",
+  "frameworks": "*",
+  "platforms": "*"
+}

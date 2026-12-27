@@ -10,7 +10,7 @@ Firmware ESP32 cho robot để bàn hai chân, lấy cảm hứng từ EMO: 35 �
 | Nhanh cả hai bên | Vuốt ve, rồi trở lại tự diễn | Vuốt ve | |
 | Giữ cả hai 3 giây | Sang nét mặt | Sang nhạc | Về nhảy |
 
-Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách và độ nghiêng (-1 là chưa học được tư thế đứng).
+Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` nhích servo ở kênh 0, `b 0 -3` thử độ bù cho kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách và độ nghiêng (-1 là chưa học được tư thế đứng).
 
 Cảm biến khoảng cách nằm dưới cằm và nhìn chếch xuống mặt bàn, bình thường đo được khoảng 60 mm. Số đo ngắn hẳn đi là có vật chắn, dài hẳn ra là mép bàn; robot giật mình và lùi lại. Mỗi nét mặt có tiếng kêu riêng.
 
@@ -49,18 +49,27 @@ Cáp của màn có 15 chân bước 0,3 mm: 1 LEDK, 2 GND, 3 TE (để trống)
 
 ### Lần nạp đầu tiên
 
-Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, để tránh kẹt servo khi số kênh sai.
+Cho tới khi bạn đổi `SERVOS_CHECKED`, robot giữ cả bốn servo ở 90 độ và không nhảy, để tránh kẹt servo khi số kênh sai.
 
-1. Nhấc robot khỏi mặt bàn, mở Serial 115200.
-2. Gõ `s 0`, `s 1`, `s 2`, `s 3` và xem khớp nào lắc. Nếu khác tên in ra, sửa số kênh trong `SERVOS` ở `include/Config.h`.
-3. Nếu robot đứng không thẳng, chỉnh `trim` của khớp đó.
-4. Đổi `SERVOS_CHECKED` thành `true` rồi nạp lại, robot sẽ nhảy.
-5. Nếu hình bị ngược, soi gương hay sai màu, gõ `p` kèm một số từ 0 đến 31 (ý nghĩa ghi ở `PANEL_TWEAK`) cho tới khi đúng, rồi ghi số đó vào `include/Config.h`.
-6. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
+1. **Trước khi lắp trục vào chân:** nạp firmware, cắm 4 servo, cấp điện và đợi servo đứng yên. Lắp trục ở nấc cho chân gần thẳng nhất.
+2. **Dò từng kênh:** nhấc robot khỏi bàn, mở Serial 115200, gõ `s 0`. Một khớp nhích 15 độ rồi về, lặp 3 lần. Ghi lại khớp nào và nhích về phía nào, rồi làm tiếp `s 1`, `s 2`, `s 3`. Trái phải là của chính robot.
+3. **Sửa bảng `SERVOS`** trong `include/Config.h`: ghi số kênh vào đúng dòng của khớp, rồi ghi chiều theo bảng này (chân trái và chân phải như nhau). Nếu điều bạn thấy giống dòng chữ in ra thì kênh đó đã đúng.
+
+   | Bạn thấy | `reversed` |
+   |---|---|
+   | Hông: mũi chân xoay sang trái robot | `false` |
+   | Hông: mũi chân xoay sang phải robot | `true` |
+   | Cổ chân: mép ngoài bàn chân chúc xuống | `false` |
+   | Cổ chân: mép ngoài bàn chân hếch lên | `true` |
+
+4. **Chỉnh đứng thẳng:** gõ `b 0 3` hoặc `b 0 -3` để bù thử 3 độ cho kênh 0, tương tự với kênh khác. Vừa ý thì ghi các số đó vào cột `trim`. Lệch quá 9 độ thì nên lắp lại trục sang nấc khác.
+5. Đổi `SERVOS_CHECKED` thành `true`, nạp lại, đặt robot lên bàn rồi gõ `d 0`. Robot phải đi tới.
+6. Nếu hình bị ngược, soi gương hay sai màu, gõ `p` kèm một số từ 0 đến 31 (ý nghĩa ghi ở `PANEL_TWEAK`) cho tới khi đúng, rồi ghi số đó vào `include/Config.h`.
+7. Nếu chạm trái phải bị ngược, đổi `PIN_TOUCH_L` và `PIN_TOUCH_R`.
 
 ## Cấu trúc
 
-- `include/Config.h`: chân cắm, độ bù và giới hạn từng servo, thứ tự màu màn hình. Chỉnh robot ở đây.
+- `include/Config.h`: chân cắm, kênh, độ bù và chiều quay từng servo, thứ tự màu màn hình. Chỉnh robot ở đây.
 - `lib/TeemoCore`: phần không phụ thuộc phần cứng.
   - `Moves.cpp`: bảng mốc của các động tác. Thêm động tác là thêm một bảng và một dòng trong `MOVES`.
   - `Motion.cpp`: nội suy mượt giữa các mốc, về thẳng êm khi bị ngắt.

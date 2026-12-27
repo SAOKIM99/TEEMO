@@ -50,21 +50,21 @@ constexpr int PULSE_MAX = 2400;
 
 struct ServoConfig {
   uint8_t channel;  // SERVO_0..3 trên sơ đồ, SV0..SV3 in trên mạch
-  float trim;      // độ bù để robot đứng thẳng ở góc 90
-  float min, max;  // giới hạn góc servo sau khi bù
-  bool reversed;
+  float trim;       // độ bù để robot đứng thẳng, tính bằng độ của servo
+  bool reversed;    // true nếu góc servo tăng làm mũi chân xoay sang phải robot, hoặc mép ngoài bàn chân hếch lên
 };
 
 // Để false thì robot chỉ đứng thẳng, vì khớp nhận nhầm góc của khớp khác có thể bị kẹt và cháy servo.
 // Đổi thành true sau khi đã dò đủ 4 kênh và sửa bảng dưới.
 constexpr bool SERVOS_CHECKED = false;
 
-// Thứ tự: hông trái, cổ chân trái, hông phải, cổ chân phải.
-// Sơ đồ không ghi kênh nào là khớp nào, nên số kênh ở đây là phỏng đoán. Gõ "s 0" đến "s 3" qua
-// Serial để lắc từng kênh rồi sửa cho khớp. Độ bù lấy từ robot dùng mạch cũ, có thể phải chỉnh lại.
+// Thứ tự: hông trái, cổ chân trái, hông phải, cổ chân phải (trái phải của chính robot).
+// Số kênh và chiều là phỏng đoán, phải dò bằng lệnh "s" như README. Sơ đồ không ghi kênh nào là khớp nào.
+// Chiều tính theo một datasheet SG90 ghi trục quay ngược chiều kim đồng hồ khi xung dài ra, với trục hông
+// hướng xuống và trục cổ chân hướng ra sau; datasheet khác lại ghi mâu thuẫn, nên chỉ tin kết quả dò.
 constexpr ServoConfig SERVOS[4] = {
-    {0, 10, 60, 120, false},
-    {1, 10, 10, 180, false},
-    {2, 0, 60, 120, false},
-    {3, 0, 10, 180, true},
+    {0, 0, true},
+    {1, 0, true},
+    {2, 0, true},
+    {3, 0, false},
 };

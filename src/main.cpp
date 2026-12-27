@@ -46,31 +46,60 @@ static ServoDriver servoDriver;
 
 static const char* const JOINT_NAMES[JOINT_COUNT] = {"hông trái", "cổ chân trái", "hông phải", "cổ chân phải"};
 
-// Dò kênh: lắc một servo ±12 độ quanh chỗ đang đứng trong 3 giây, các khớp khác đứng yên
-constexpr float PROBE_SECONDS = 3, PROBE_SWING = 12;
+// Bản sao của SERVOS để chỉnh thử độ bù bằng lệnh "b"
+static ServoConfig servos[JOINT_COUNT] = {SERVOS[0], SERVOS[1], SERVOS[2], SERVOS[3]};
+
+// Dò kênh: tăng góc một servo thêm 15 độ, giữ một lúc rồi về chỗ cũ, lặp 3 lần. Các khớp khác đứng yên.
+// Chỉ đi về một phía để nhìn ra cả khớp lẫn chiều quay.
+constexpr float PROBE_CYCLE = 2, PROBE_RAMP = 0.3f, PROBE_ANGLE = 15;
+constexpr int PROBE_REPEATS = 3;
 static int probeJoint = -1;
 static float probeTime = 0;
 
-static void probeChannel(int channel) {
+static float probeOffset() {
+  const float t = fmodf(probeTime, PROBE_CYCLE), half = PROBE_CYCLE / 2;
+  return PROBE_ANGLE * constrain(fminf(t, half + PROBE_RAMP - t) / PROBE_RAMP, 0.0f, 1.0f);
+}
+
+static int jointOf(int channel) {
   for (int j = 0; j < JOINT_COUNT; j++)
-    if (SERVOS[j].channel == channel) {
-      probeJoint = j;
-      probeTime = 0;
-      Serial.printf("Đang lắc kênh %d, Config.h đang ghi là %s\n", channel, JOINT_NAMES[j]);
-    }
+    if (servos[j].channel == channel) return j;
+  Serial.println("Số kênh phải từ 0 đến 3");
+  return -1;
+}
+
+static void probeChannel(int channel) {
+  const int j = jointOf(channel);
+  if (j < 0) return;
+  probeJoint = j;
+  probeTime = 0;
+  const bool hip = j == HIP_L || j == HIP_R, reversed = servos[j].reversed;
+  Serial.printf("Kênh %d. Nếu Config.h đúng thì bạn thấy: %s, %s, rồi về chỗ cũ\n", channel, JOINT_NAMES[j],
+                hip ? (reversed ? "mũi chân xoay sang phải robot" : "mũi chân xoay sang trái robot")
+                    : (reversed ? "mép ngoài bàn chân hếch lên" : "mép ngoài bàn chân chúc xuống"));
+}
+
+static void setTrim(int channel, float trim) {
+  const int j = jointOf(channel);
+  if (j < 0) return;
+  servos[j].trim = constrain(trim, -20.0f, 20.0f);
+  Serial.printf("Kênh %d (%s): độ bù %.1f, tắt nguồn là mất, nhớ ghi vào Config.h\n", channel, JOINT_NAMES[j], servos[j].trim);
 }
 
 static bool startServos() { return servoDriver.begin(Wire, SERVO_DRIVER_ADDRESS, SERVO_DRIVER_CLOCK); }
 
 static void writeServos() {
-  const bool limp = brain.limp() && probeJoint < 0;
+  // Chưa dò xong thì luôn giữ góc đứng, kể cả khi mạch đang nằm trên bàn, để còn lắp trục servo
+  const bool limp = SERVOS_CHECKED && brain.limp() && probeJoint < 0;
   float pulses[ServoDriver::CHANNELS] = {};
   for (int j = 0; j < JOINT_COUNT; j++) {
-    const ServoConfig& s = SERVOS[j];
-    const float logical = 90 + (SERVOS_CHECKED ? brain.motion().angle(j) : 0);
-    float angle = (s.reversed ? 180 - logical : logical) + s.trim;
-    if (j == probeJoint) angle += PROBE_SWING * sinf(TWO_PI * probeTime);
-    angle = constrain(angle, s.min, s.max);
+    const ServoConfig& s = servos[j];
+    // Chặn theo góc của khớp chứ không theo góc servo, nên đổi độ bù hay chiều quay vẫn an toàn
+    const bool hip = j == HIP_L || j == HIP_R;
+    const float joint = SERVOS_CHECKED ? constrain(brain.motion().angle(j), hip ? -HIP_LIMIT : ANKLE_MIN, hip ? HIP_LIMIT : ANKLE_MAX) : 0;
+    float angle = 90 + (s.reversed ? -joint : joint) + s.trim;
+    if (j == probeJoint) angle += probeOffset();
+    angle = constrain(angle, 0.0f, 180.0f);
     pulses[s.channel] = PULSE_MIN + (PULSE_MAX - PULSE_MIN) * angle / 180;
   }
 
@@ -85,7 +114,7 @@ static void writeServos() {
 }
 
 // Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2,
-// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem cảm biến,
+// "s 0" nhích servo ở kênh 0 để biết nó là khớp nào và quay chiều nào, "b 0 -3" thử độ bù -3 độ cho kênh 0, "v 5" âm lượng 0 tới 10, "k 0" xem cảm biến,
 // "p 1" chỉnh hình như PANEL_TWEAK trong Config.h
 static void readCommands() {
   static char line[16];
@@ -109,6 +138,10 @@ static void readCommands() {
         brain.setMode(value);
       } else if (line[0] == 's') {
         probeChannel(value);
+      } else if (line[0] == 'b') {
+        char* rest;
+        const int channel = strtol(line + 1, &rest, 10);
+        setTrim(channel, strtof(rest, nullptr));
       } else if (line[0] == 'v') {
         sharedVolume = constrain(value, 0, 10);
         sharedSound = MOOD_HAPPY;
@@ -158,7 +191,7 @@ static void controlTask(void*) {
       brain.see(sharedDistance);
       feelMotion();
       brain.update(PERIOD_MS / 1000.0f, digitalRead(PIN_TOUCH_L), digitalRead(PIN_TOUCH_R));
-    } else if ((probeTime += PERIOD_MS / 1000.0f) >= PROBE_SECONDS) {
+    } else if ((probeTime += PERIOD_MS / 1000.0f) >= PROBE_CYCLE * PROBE_REPEATS) {
       probeJoint = -1;
     }
     writeServos();

@@ -11,8 +11,8 @@ namespace teemo {
 
 enum Joint : uint8_t { HIP_L, ANKLE_L, HIP_R, ANKLE_R, JOINT_COUNT };
 
-// Giới hạn chung cho mọi động tác. Hông trái chỉ tới được +20 vì servo của nó
-// lắp lệch 10 độ và bị chặn ở 120, nên cả hai hông dùng chung ±20 cho cân.
+// Giới hạn chung cho mọi động tác. Theo hình 3D, xoay một hông quá 25 độ là chạm chân kia,
+// cổ chân quá -91 độ là bàn chân chạm cẳng chân.
 constexpr float HIP_LIMIT = 20;
 constexpr float ANKLE_MIN = -80;
 constexpr float ANKLE_MAX = 50;

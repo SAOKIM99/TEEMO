@@ -31,6 +31,9 @@ constexpr uint8_t PIN_SDA = 21;
 constexpr uint8_t PIN_SCL = 22;
 constexpr uint32_t I2C_HZ = 400000;
 
+constexpr uint8_t MOTION_ADDRESS = 0x6A;
+constexpr uint8_t PIN_MOTION_INT = 33;  // LSM6DSL báo có cú gõ
+
 constexpr uint8_t SERVO_DRIVER_ADDRESS = 0x43;
 // Dao động trong của PCA9685 danh định 25 MHz nhưng mỗi chip lệch vài phần trăm, làm cả bốn servo
 // lệch cùng tỉ lệ. Nếu đo được tần số xung khác 50 Hz thì sửa số này: 25000000 * tần số đo được / 50.

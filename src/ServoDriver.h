@@ -34,10 +34,23 @@ class ServoDriver {
     return wire_->endTransmission() == 0;
   }
 
+  // Ngắt hẳn xung: servo thả lỏng, không gồng nữa.
+  bool release() {
+    wire_->beginTransmission(address_);
+    wire_->write(LED0);
+    for (int i = 0; i < CHANNELS; i++) {
+      wire_->write(0);
+      wire_->write(0);
+      wire_->write(0);
+      wire_->write(FULL_OFF);
+    }
+    return wire_->endTransmission() == 0;
+  }
+
  private:
   static constexpr int STEPS = 4096;
   static constexpr uint8_t MODE1 = 0x00, MODE2 = 0x01, LED0 = 0x06, PRESCALE = 0xFE;
-  static constexpr uint8_t SLEEP = 0x10, AUTO_INCREMENT = 0x20, TOTEM_POLE = 0x04;
+  static constexpr uint8_t SLEEP = 0x10, AUTO_INCREMENT = 0x20, TOTEM_POLE = 0x04, FULL_OFF = 0x10;
 
   bool write(uint8_t reg, uint8_t value) {
     wire_->beginTransmission(address_);

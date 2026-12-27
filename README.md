@@ -10,9 +10,20 @@ Firmware ESP32 cho robot để bàn hai chân, lấy cảm hứng từ EMO: 35 �
 | Nhanh cả hai bên | Vuốt ve, rồi trở lại tự diễn | Vuốt ve | |
 | Giữ cả hai 3 giây | Sang nét mặt | Sang nhạc | Về nhảy |
 
-Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách.
+Có thể thử qua Serial 115200: `d 12` chạy động tác 12, `d -1` cho robot tự diễn, `f 5` hiện nét mặt 5, `m 2` sang chế độ 2, `s 0` lắc servo ở kênh 0, `v 5` đặt âm lượng (0 đến 10), `k 0` xem khoảng cách và độ nghiêng (-1 là chưa học được tư thế đứng).
 
-Cảm biến khoảng cách nằm dưới cằm và nhìn chếch xuống mặt bàn, bình thường đo được khoảng 60 mm. Số đo ngắn hẳn đi là có vật chắn, dài hẳn ra là mép bàn; robot giật mình và lùi lại. Nhấc robot lên thì nó đứng yên, tối đa 8 giây. Mỗi nét mặt có tiếng kêu riêng.
+Cảm biến khoảng cách nằm dưới cằm và nhìn chếch xuống mặt bàn, bình thường đo được khoảng 60 mm. Số đo ngắn hẳn đi là có vật chắn, dài hẳn ra là mép bàn; robot giật mình và lùi lại. Mỗi nét mặt có tiếng kêu riêng.
+
+Cảm biến chuyển động LSM6DSL nhận biết bốn việc. Trong chế độ nhạc robot không đổi nét mặt hay kêu, nhưng vẫn thả lỏng servo khi ngã.
+
+| Robot bị | Phản ứng |
+|---|---|
+| Nhấc lên | Ngạc nhiên rồi tò mò, ngừng đạp chân cho tới khi được đặt xuống |
+| Lắc | Chóng mặt và kêu, ngừng đạp chân |
+| Ngã (nghiêng quá 50 độ) | Ngắt xung cả bốn servo, chờ được dựng dậy |
+| Gõ nhẹ | Giật mình, hoặc tỉnh lại nếu đang buồn ngủ. Chỉ nhận khi chân đứng yên và không chạm hai cảm biến trên đầu |
+
+Khi bật, để robot đứng yên trên bàn khoảng 2 giây để nó nhớ tư thế thẳng đứng. Ngưỡng nằm ở đầu `Balance.cpp`, riêng độ nhạy cú gõ là `TAP_THRESHOLD` trong `MotionSensor.h`.
 
 ## Phần cứng
 
@@ -26,7 +37,7 @@ Firmware này dành cho mạch V2.1 (ESP32-WROOM-32D).
 | Micro MAX9812 | 32 |
 | Loa MAX98357 | DIN 16, BCLK 25, LRC 26 |
 | Cảm biến khoảng cách VL53L1X | I2C 0x29, ngắt 17 |
-| Cảm biến nghiêng LSM6DSL (chưa dùng) | I2C 0x6A, ngắt 33 |
+| Cảm biến chuyển động LSM6DSL | I2C 0x6A, ngắt 33 |
 | Thẻ nhớ (chưa dùng) | CS 5, SCK 18, MISO 19, MOSI 23 |
 | Đo pin, phát hiện sạc (chưa dùng) | 34, 35 |
 
@@ -55,10 +66,12 @@ Robot chỉ đứng thẳng cho tới khi bạn làm xong các bước này, đ�
   - `Motion.cpp`: nội suy mượt giữa các mốc, về thẳng êm khi bị ngắt.
   - `Face.cpp`: các nét mặt, chớp mắt, liếc mắt và vẽ khử răng cưa.
   - `Brain.cpp`: xử lý chạm, vật chắn, mép bàn, chế độ và chọn động tác ngẫu nhiên.
+  - `Balance.cpp`: nhận ra bị ngã, bị lắc, bị nhấc từ gia tốc và con quay.
   - `Spectrum.cpp`: phân tích âm thanh.
   - `Voice.cpp`: tiếng kêu của từng nét mặt.
 - `src/Display.cpp`: nhận ra chip màn hình (ST7789 hoặc JD9853) và đẩy hình bằng DMA.
 - `src/ServoDriver.h`: phát xung servo qua PCA9685.
+- `src/MotionSensor.h`: đọc LSM6DSL.
 - `src/main.cpp`: nối TeemoCore với servo, màn hình, cảm biến và micro.
 
 ## Build và kiểm tra

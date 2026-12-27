@@ -7,6 +7,7 @@
 #include "Brain.h"
 #include "Config.h"
 #include "Display.h"
+#include "MotionSensor.h"
 #include "ServoDriver.h"
 #include "Spectrum.h"
 #include "Voice.h"
@@ -17,7 +18,7 @@ using namespace teemo;
 //   control  100 lần/giây, lõi 1: đọc chạm, quyết định, điều khiển servo
 //   display  tối đa 33 lần/giây, lõi 0: vẽ khuôn mặt theo từng dải và đẩy ra màn hình
 //   listen   lõi 1, ưu tiên thấp nhất: thu micro, chỉ làm việc trong chế độ nhạc
-//   sense    20 lần/giây, lõi 0: đo khoảng cách xuống mặt bàn phía trước
+//   sense    lõi 0: đọc chuyển động gần 100 lần/giây, khoảng cách xuống mặt bàn 20 lần/giây
 //   speak    lõi 0: tạo tiếng kêu và đưa ra loa
 
 static Brain brain;
@@ -32,6 +33,11 @@ static std::atomic<int> sharedSound{-1};     // nét mặt cần kêu, speak l�
 static std::atomic<int> sharedVolume{VOLUME};
 static std::atomic<int> sharedTweak{PANEL_TWEAK};
 static std::atomic<int> sharedFrameMs{0};
+
+static std::atomic<bool> sharedTap{false};      // chân ngắt của LSM6DSL báo có cú gõ
+static std::atomic<bool> sharedFeeling{false};  // sharedMotion còn mới
+static MotionSample sharedMotion;
+static portMUX_TYPE motionLock = portMUX_INITIALIZER_UNLOCKED;
 
 static float sharedBars[BAR_COUNT];
 static portMUX_TYPE barsLock = portMUX_INITIALIZER_UNLOCKED;
@@ -57,6 +63,7 @@ static void probeChannel(int channel) {
 static bool startServos() { return servoDriver.begin(Wire, SERVO_DRIVER_ADDRESS, SERVO_DRIVER_CLOCK); }
 
 static void writeServos() {
+  const bool limp = brain.limp() && probeJoint < 0;
   float pulses[ServoDriver::CHANNELS] = {};
   for (int j = 0; j < JOINT_COUNT; j++) {
     const ServoConfig& s = SERVOS[j];
@@ -71,14 +78,14 @@ static void writeServos() {
   static bool online = true;
   static uint32_t retryAt = 0;
   if (!online && (int32_t)(millis() - retryAt) < 0) return;
-  const bool ok = (online || startServos()) && servoDriver.setPulses(pulses);
+  const bool ok = (online || startServos()) && (limp ? servoDriver.release() : servoDriver.setPulses(pulses));
   if (ok != online) Serial.println(ok ? "PCA9685 đã trả lời lại" : "PCA9685 không trả lời, kiểm tra I2C 0x43");
   online = ok;
   if (!ok) retryAt = millis() + 1000;
 }
 
 // Lệnh qua Serial để thử nhanh: "d 12" động tác 12, "d -1" ngẫu nhiên, "f 5" nét mặt 5, "m 2" chế độ 2,
-// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem khoảng cách,
+// "s 0" lắc servo ở kênh 0 để biết nó là khớp nào, "v 5" âm lượng 0 tới 10, "k 0" xem cảm biến,
 // "p 1" chỉnh hình như PANEL_TWEAK trong Config.h
 static void readCommands() {
   static char line[16];
@@ -106,7 +113,8 @@ static void readCommands() {
         sharedVolume = constrain(value, 0, 10);
         sharedSound = MOOD_HAPPY;
       } else if (line[0] == 'k') {
-        Serial.printf("Khoảng cách: %d mm, vẽ một khung mất %d ms\n", sharedDistance.load(), sharedFrameMs.load());
+        Serial.printf("Khoảng cách: %d mm, nghiêng: %.0f độ, vẽ một khung mất %d ms\n", sharedDistance.load(),
+                      brain.tilt(), sharedFrameMs.load());
       } else if (line[0] == 'p') {
         sharedTweak = value & 31;
       }
@@ -122,10 +130,23 @@ static void logChanges() {
     mood = brain.mood();
     Serial.printf("Nét mặt %d: %s\n", mood, Face::moodName(mood));
   }
+  static bool limp = false;
+  if (brain.limp() != limp) Serial.println((limp = brain.limp()) ? "Bị ngã, đã thả lỏng servo" : "Đã đứng thẳng lại");
   if (brain.motion().current() != move) {
     move = brain.motion().current();
     if (move >= 0) Serial.printf("Động tác %d: %s\n", move, MOVES[move].name);
   }
+}
+
+static void feelMotion() {
+  if (!sharedFeeling) {
+    brain.feelNothing();
+    return;
+  }
+  portENTER_CRITICAL(&motionLock);
+  const MotionSample sample = sharedMotion;
+  portEXIT_CRITICAL(&motionLock);
+  brain.feel(sample, sharedTap.exchange(false));
 }
 
 static void controlTask(void*) {
@@ -135,6 +156,7 @@ static void controlTask(void*) {
     readCommands();
     if (probeJoint < 0) {
       brain.see(sharedDistance);
+      feelMotion();
       brain.update(PERIOD_MS / 1000.0f, digitalRead(PIN_TOUCH_L), digitalRead(PIN_TOUCH_R));
     } else if ((probeTime += PERIOD_MS / 1000.0f) >= PROBE_SECONDS) {
       probeJoint = -1;
@@ -222,42 +244,85 @@ static void listenTask(void*) {
   }
 }
 
-// Chung bus I2C với servo. Wire tự khoá từng lần truyền, và control chỉ ghi nên không đọc nhầm dữ liệu.
-static void senseTask(void*) {
+static void IRAM_ATTR onTap() { sharedTap = true; }
+
+// Trả về false khi cảm biến chưa chạy.
+static bool pollMotion() {
+  static MotionSensor sensor;
+  static bool online = false, reported = false;
+  static uint32_t retryAt = 0;
+  if (!online) {
+    if ((int32_t)(millis() - retryAt) < 0) return false;
+    online = sensor.begin(Wire, MOTION_ADDRESS);
+    if (!online) {
+      if (!reported) Serial.println("LSM6DSL không trả lời, kiểm tra I2C 0x6A");
+      reported = true;
+      retryAt = millis() + 5000;
+      return false;
+    }
+    reported = false;
+    vTaskDelay(pdMS_TO_TICKS(100));  // chờ con quay ổn định
+    sharedTap = false;
+  }
+  MotionSample sample;
+  online = sensor.read(sample);
+  if (!online) return false;
+  portENTER_CRITICAL(&motionLock);
+  sharedMotion = sample;
+  portEXIT_CRITICAL(&motionLock);
+  return true;
+}
+
+static void pollDistance() {
   static VL53L1X sensor;
+  static bool online = false, reported = false;
+  static uint32_t retryAt = 0, seen = 0;
   constexpr uint32_t STALE_MS = 500;
-  sensor.setBus(&Wire);
-  sensor.setTimeout(100);
-  bool reported = false;
-  while (true) {
-    if (!sensor.init()) {
+  if (!online) {
+    if ((int32_t)(millis() - retryAt) < 0) return;
+    sensor.setBus(&Wire);
+    sensor.setTimeout(100);
+    online = sensor.init();
+    if (!online) {
       if (!reported) Serial.println("VL53L1X không trả lời, kiểm tra I2C 0x29");
       reported = true;
-      vTaskDelay(pdMS_TO_TICKS(5000));
-      continue;
+      retryAt = millis() + 5000;
+      return;
     }
     reported = false;
     // Chế độ gần: tới khoảng 1,3 m, ít bị ánh sáng trong phòng làm nhiễu
     sensor.setDistanceMode(VL53L1X::Short);
     sensor.setMeasurementTimingBudget(33000);
     sensor.startContinuous(50);
-    uint32_t seen = millis();
-    while (millis() - seen < STALE_MS) {
-      vTaskDelay(pdMS_TO_TICKS(10));
-      if (!sensor.dataReady()) continue;
-      const int mm = sensor.read(false);
-      switch (sensor.ranging_data.range_status) {
-        case VL53L1X::RangeValid:
-        case VL53L1X::RangeValidMinRangeClipped:
-        case VL53L1X::RangeValidNoWrapCheckFail: sharedDistance = mm; break;
-        case VL53L1X::MinRangeFail: sharedDistance = 0; break;
-        case VL53L1X::SignalFail:
-        case VL53L1X::OutOfBoundsFail: sharedDistance = Brain::FAR; break;
-        default: break;  // nhiễu nhất thời, giữ số đo trước
-      }
-      seen = millis();
+    seen = millis();
+  }
+  if (sensor.dataReady()) {
+    const int mm = sensor.read(false);
+    switch (sensor.ranging_data.range_status) {
+      case VL53L1X::RangeValid:
+      case VL53L1X::RangeValidMinRangeClipped:
+      case VL53L1X::RangeValidNoWrapCheckFail: sharedDistance = mm; break;
+      case VL53L1X::MinRangeFail: sharedDistance = 0; break;
+      case VL53L1X::SignalFail:
+      case VL53L1X::OutOfBoundsFail: sharedDistance = Brain::FAR; break;
+      default: break;  // nhiễu nhất thời, giữ số đo trước
     }
+    seen = millis();
+  } else if (millis() - seen >= STALE_MS) {
     sharedDistance = Brain::NO_SENSOR;  // ngừng gửi số đo thì khởi động lại cảm biến
+    online = false;
+  }
+}
+
+// Chung bus I2C với servo. Wire tự khoá từng lần truyền, và control chỉ ghi nên không đọc nhầm dữ liệu.
+// Vì vậy mọi cảm biến I2C phải đọc trong cùng việc này.
+static void senseTask(void*) {
+  pinMode(PIN_MOTION_INT, INPUT_PULLDOWN);
+  attachInterrupt(PIN_MOTION_INT, onTap, RISING);
+  while (true) {
+    sharedFeeling = pollMotion();
+    pollDistance();
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 

@@ -8,6 +8,8 @@ namespace teemo {
 namespace {
 
 constexpr float PI_F = 3.14159265f;
+// Phần cao dư ra vì màn thật vuông hơn khung 160x128 một chút, chia đều trên dưới
+constexpr float MARGIN_Y = (SCREEN_H - VIEW_H * SCALE) / 2;
 constexpr float EYE_X = 40, EYE_Y = 60, EYE_W = 50, EYE_H = 56, EYE_R = 16;
 // Màu mắt cơ bản. Đổi ba số này để đổi tông cả khuôn mặt.
 constexpr float BASE[3] = {40, 255, 100};
@@ -15,8 +17,8 @@ constexpr float BASE[3] = {40, 255, 100};
 float clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 float mix(float a, float b, float t) { return a + (b - a) * t; }
 float smooth(float t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
-// Phủ khử răng cưa: 1 ở trong, 0 ở ngoài, chuyển dần trong một điểm ảnh
-float cover(float distance) { return clamp(0.5f - distance, 0, 1); }
+// Phủ khử răng cưa: 1 ở trong, 0 ở ngoài, chuyển dần trong một điểm ảnh thật
+float cover(float distance) { return clamp(0.5f - distance * SCALE, 0, 1); }
 
 float boxDistance(float u, float v, float hw, float hh, float r) {
   r = fminf(r, fminf(hw, hh));
@@ -109,7 +111,7 @@ void mouth(FacePose& p, float y, float w, float curve, float open = 0, float thi
 void buildSpecs() {
   MoodSpec base = {};
   for (int i = 0; i < 2; i++)
-    base.pose.eye[i] = {i ? SCREEN_W - EYE_X : EYE_X, EYE_Y, EYE_W, EYE_H, EYE_R, 0, 0, 0, 12};
+    base.pose.eye[i] = {i ? VIEW_W - EYE_X : EYE_X, EYE_Y, EYE_W, EYE_H, EYE_R, 0, 0, 0, 12};
   mouth(base.pose, 108, 0, 0);
   tint(base.pose, BASE[0], BASE[1], BASE[2]);
   base.gaze = 1;
@@ -483,12 +485,14 @@ void Face::update(float dt) {
 
 template <typename Coverage>
 void Face::paint(float x0, float y0, float x1, float y1, float red, float green, float blue, Coverage coverage) {
-  const int left = x0 < 0 ? 0 : (int)x0, top = y0 < 0 ? 0 : (int)y0;
-  const int right = x1 >= SCREEN_W ? SCREEN_W - 1 : (int)x1, bottom = y1 >= SCREEN_H ? SCREEN_H - 1 : (int)y1;
+  const int left = fmaxf(x0 * SCALE, 0), right = fminf(x1 * SCALE, SCREEN_W - 1);
+  const int top = fmaxf(y0 * SCALE + MARGIN_Y, bandTop_);
+  const int bottom = fminf(y1 * SCALE + MARGIN_Y, bandTop_ + bandRows_ - 1);
   for (int y = top; y <= bottom; y++) {
-    uint16_t* row = frame_ + y * SCREEN_W;
+    uint16_t* row = band_ + (y - bandTop_) * SCREEN_W;
+    const float py = (y + 0.5f - MARGIN_Y) / SCALE;
     for (int x = left; x <= right; x++) {
-      const float a = coverage(x + 0.5f, y + 0.5f);
+      const float a = coverage((x + 0.5f) / SCALE, py);
       if (a <= 0.004f) continue;
       float r = red, g = green, b = blue;
       const uint16_t old = row[x];
@@ -530,9 +534,9 @@ void Face::drawEye(int side) {
   const float hh = fmaxf(e.h * 0.5f * scale * open, 1.6f);
 
   const float roll = now_.roll, c = cosf(roll), s = sinf(roll);
-  float cx = e.x + gazeX_ + offsetX_ - SCREEN_W * 0.5f, cy = e.y + gazeY_ + offsetY_ - EYE_Y;
+  float cx = e.x + gazeX_ + offsetX_ - VIEW_W * 0.5f, cy = e.y + gazeY_ + offsetY_ - EYE_Y;
   cx *= mix(1, 0.8f, musicMix_);
-  const float ox = SCREEN_W * 0.5f + cx * c - cy * s;
+  const float ox = VIEW_W * 0.5f + cx * c - cy * s;
   const float oy = mix(EYE_Y, 36, musicMix_) + cx * s + cy * c;
 
   const float lidIn = clamp(e.lidIn, 0, 1), lidOut = clamp(e.lidOut, 0, 1);
@@ -545,7 +549,11 @@ void Face::drawEye(int side) {
   const float soft = fminf(9 * scale, hh);
   const float reach = fmaxf(hw, hh) * 1.12f + fabsf(curve) * 0.5f + 3;
 
-  paint(ox - reach, oy - reach, ox + reach, oy + reach,
+  // Mắt hộp là hình hay gặp nhất, bó sát khung vẽ để đỡ phải tính các điểm chắc chắn trống
+  const bool box = shape == EYE_BOX;
+  const float rx = box ? hw * fabsf(c) + hh * fabsf(s) + 1 : reach, ry = box ? hw * fabsf(s) + hh * fabsf(c) + 1 : reach;
+
+  paint(ox - rx, oy - ry, ox + rx, oy + ry,
         clamp(now_.red, 0, 255), clamp(now_.green, 0, 255), clamp(now_.blue, 0, 255),
         [&](float px, float py) -> float {
           const float dx = px - ox, dy = py - oy;
@@ -591,7 +599,7 @@ void Face::drawMouth() {
   const float fade = 1 - musicMix_, hw = now_.mouthW * 0.5f;
   if (hw < 2 || fade < 0.05f) return;
   const float curve = now_.mouthCurve, open = fmaxf(now_.mouthOpen, 0), k = now_.mouthThick * 0.5f;
-  const float x = SCREEN_W * 0.5f + gazeX_ * 0.5f + offsetX_, y = now_.mouthY + gazeY_ * 0.4f + offsetY_ * 0.6f;
+  const float x = VIEW_W * 0.5f + gazeX_ * 0.5f + offsetX_, y = now_.mouthY + gazeY_ * 0.4f + offsetY_ * 0.6f;
   if (open > 1 && hw < 9) {  // miệng nhỏ hé tròn
     paint(x - hw - 2, y - 2, x + hw + 2, y + open + 2,
           clamp(now_.red, 0, 255), clamp(now_.green, 0, 255), clamp(now_.blue, 0, 255),
@@ -621,13 +629,13 @@ void Face::drawExtras() {
   const float blush = clamp(now_.blush, 0, 1) * fade;
   if (blush > 0.03f) {
     disc(18 + gazeX_ * 0.6f, 98, 14, 8, blush * 0.75f);
-    disc(SCREEN_W - 18 + gazeX_ * 0.6f, 98, 14, 8, blush * 0.75f);
+    disc(VIEW_W - 18 + gazeX_ * 0.6f, 98, 14, 8, blush * 0.75f);
   }
   switch (extra_) {
     case EXTRA_TEARS:
       for (int i = 0; i < 4; i++) {
         const float p = fmodf(time_ * 0.75f + i * 0.5f + (i > 1 ? 0.27f : 0), 1);
-        const float x = i > 1 ? SCREEN_W - 26 : 26, y = 74 + p * p * 46;
+        const float x = i > 1 ? VIEW_W - 26 : 26, y = 74 + p * p * 46;
         const float r = 4.5f * smooth(p * 5);
         capsule(x, y - r * 1.3f, x, y, r * 0.45f, fade);
         capsule(x, y, x, y + 0.5f, r, fade);
@@ -651,13 +659,13 @@ void Face::drawExtras() {
       break;
     }
     case EXTRA_ALERT: {
-      const float pop = smooth(moodTime_ / 0.18f), x = 152;
-      capsule(x, 8, x, 8 + 15 * pop, 2.6f, fade);
-      capsule(x, 33, x, 33.5f, 2.8f, fade);
+      const float pop = smooth(moodTime_ / 0.18f), x = 147;  // sát hơn sẽ bị góc bo che
+      capsule(x, 11, x, 11 + 10 * pop, 2.6f, fade);
+      capsule(x, 29, x, 29.3f, 2.6f, fade);
       break;
     }
     case EXTRA_QUESTION: {
-      const float x = 14, y = 16 + sinf(time_ * 3) * 1.5f;
+      const float x = 20, y = 18 + sinf(time_ * 3) * 1.5f;
       const float pts[][2] = {{-5, -3}, {-3.5f, -7}, {0, -8.5f}, {4, -7}, {5, -3}, {3, 0.5f}, {0, 3}, {0, 6}};
       for (int i = 0; i < 7; i++) capsule(x + pts[i][0], y + pts[i][1], x + pts[i + 1][0], y + pts[i + 1][1], 1.5f, fade);
       capsule(x, y + 11.5f, x, y + 12, 1.9f, fade);
@@ -669,25 +677,29 @@ void Face::drawExtras() {
 
 void Face::drawBars() {
   if (musicMix_ < 0.05f) return;
-  const float full = 56 * musicMix_, floor = SCREEN_H - 3;
+  // Màn bo góc bán kính 8,18 mm, khoảng 33 đơn vị. Thu dải cột vào để cột ngoài cùng không bị góc che.
+  constexpr float LEFT = 16, STEP = (VIEW_W - 2 * LEFT) / (BAR_COUNT - 1), HALF = 2.4f;
+  const float full = 54 * musicMix_, floor = VIEW_H - 9;
   for (int i = 0; i < BAR_COUNT; i++) {
-    const float x = 1 + i * 7.95f + 3.5f, top = floor - 3 - bars_[i] * full;
+    const float x = LEFT + i * STEP, top = floor - 3 - bars_[i] * full;
     // Chuyển màu từ xanh lá sang tím theo tần số
     const float t = i / (BAR_COUNT - 1.0f);
     const float r = mix(BASE[0], 190, t), g = mix(BASE[1], 90, t), b = mix(BASE[2], 255, t);
     paint(x - 4, top - 1, x + 4, floor + 1, r, g, b,
-          [=](float px, float py) { return cover(boxDistance(px - x, py - (top + floor) * 0.5f, 2.8f, (floor - top) * 0.5f, 2.5f)); });
+          [=](float px, float py) { return cover(boxDistance(px - x, py - (top + floor) * 0.5f, HALF, (floor - top) * 0.5f, HALF)); });
     if (peaks_[i] > bars_[i] + 0.04f) {
       const float y = floor - 5 - peaks_[i] * full;
       paint(x - 4, y - 2, x + 4, y + 2, 255, 255, 255,
-            [=](float px, float py) { return 0.8f * cover(boxDistance(px - x, py - y, 2.8f, 1, 1)); });
+            [=](float px, float py) { return 0.8f * cover(boxDistance(px - x, py - y, HALF, 1, 1)); });
     }
   }
 }
 
-void Face::render(uint16_t* frame) {
-  frame_ = frame;
-  memset(frame, 0, SCREEN_W * SCREEN_H * sizeof(uint16_t));
+void Face::renderBand(uint16_t* band, int top, int rows) {
+  band_ = band;
+  bandTop_ = top;
+  bandRows_ = rows;
+  memset(band, 0, SCREEN_W * rows * sizeof(uint16_t));
   drawBars();
   drawEye(0);
   drawEye(1);

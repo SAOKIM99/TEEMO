@@ -2,11 +2,16 @@
 #include <stdint.h>
 
 // Khuôn mặt tham số: mỗi nét mặt là một bộ số, chuyển qua lại bằng lò xo nên luôn mềm.
-// Không phụ thuộc Arduino. Kết quả là khung hình RGB565 160x128 đã khử răng cưa.
+// Không phụ thuộc Arduino. Kết quả là khung hình RGB565 296x240 đã khử răng cưa.
 namespace teemo {
 
-constexpr int SCREEN_W = 160;
-constexpr int SCREEN_H = 128;
+// Điểm ảnh thật của màn 2.01 inch đặt ngang
+constexpr int SCREEN_W = 296;
+constexpr int SCREEN_H = 240;
+// Mọi toạ độ của khuôn mặt tính trên khung 160x128, lúc vẽ mới phóng lên màn thật
+constexpr float VIEW_W = 160;
+constexpr float VIEW_H = 128;
+constexpr float SCALE = SCREEN_W / VIEW_W;
 constexpr int BAR_COUNT = 20;
 
 enum Mood : uint8_t {
@@ -52,7 +57,10 @@ class Face {
   void setBars(const float* bars);
   void blink() { if (blinkTime_ < 0) blinkTime_ = 0; }
   void update(float dt);
-  void render(uint16_t* frame);
+  // Vẽ cả màn. ESP32 không đủ RAM liền mạch cho cỡ này nên robot vẽ từng dải bằng renderBand.
+  void render(uint16_t* frame) { renderBand(frame, 0, SCREEN_H); }
+  // Vẽ các dòng từ top, band chứa rows * SCREEN_W điểm ảnh
+  void renderBand(uint16_t* band, int top, int rows);
 
   static const char* moodName(uint8_t mood);
 
@@ -84,7 +92,8 @@ class Face {
   float musicMix_ = 0;
   float bars_[BAR_COUNT] = {}, peaks_[BAR_COUNT] = {};
   uint32_t seed_ = 2463534242u;
-  uint16_t* frame_ = nullptr;
+  uint16_t* band_ = nullptr;
+  int bandTop_ = 0, bandRows_ = 0;
 };
 
 }  // namespace teemo
